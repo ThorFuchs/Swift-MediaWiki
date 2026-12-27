@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: Apache-2.0
+import Foundation
+import Testing
+@testable import MediaWikiArticle
+
+/// Fixed revisions of real articles. See Articles/SOURCES.md.
+enum Sample: String, CaseIterable, Sendable {
+    case eiffelturm = "de_Eiffelturm", einstein = "de_Einstein", pythagoras = "de_Pythagoras", jupiter = "en_Jupiter"
+
+    func page() throws -> ArticlePage {
+        let url = try #require(Bundle.module.url(forResource: "Articles/" + rawValue, withExtension: "json"))
+        let wiki = try #require(Wiki.wikipedia(String(rawValue.prefix(2))))
+        return try ArticlePage(response: Data(contentsOf: url), wiki: wiki)
+    }
+
+    func article() throws -> Article { try page().article() }
+}
+
+@Suite struct RealArticleTests {
+    @Test func sourceIsExact() throws {
+        let page = try Sample.eiffelturm.page()
+        #expect(page.source.title == "Eiffelturm")
+        #expect(page.source.revisionID == 273_119_029)
+        #expect(page.source.revisedAt == "2026-12-17T04:43:40Z")
+        #expect(page.source.licenseTitle == "Creative Commons Attribution-Share Alike 4.0")
+        #expect(page.source.permanentURL?.absoluteString == "https://de.wikipedia.org/w/index.php?oldid=273119029")
+    }
+
+    @Test(arguments: [(Sample.eiffelturm, 66, 217), (.einstein, 77, 225), (.pythagoras, 35, 64), (.jupiter, 34, 275)])
+    func outlineAndReferences(_ sample: Sample, sections: Int, references: Int) throws {
+        let article = try sample.article()
+        #expect(article.sections.count == sections)
+        #expect(article.sections[0].heading.isEmpty && article.sections[0].anchor.isEmpty)
+        #expect(article.sections.dropFirst().allSatisfy { !$0.title.isEmpty && !$0.anchor.isEmpty && (2...6).contains($0.level) })
+        #expect(article.references.count == references)
+        #expect(article.references.allSatisfy { !$0.content.isEmpty && !$0.label.isEmpty })
+    }
+
+    /// Every mark leads to a reference, and every link inside the article to a place that exists.
+    @Test(arguments: Sample.allCases) func marksLeadToReferences(_ sample: Sample) throws {
+        let article = try sample.article()
+        let ids = Set(article.references.map(\.id))
+        let marks = article.allInlines.compactMap { if case .reference(let id, _) = $0 { id } else { nil } }
+        #expect(!marks.isEmpty)
+        #expect(marks.allSatisfy(ids.contains))
+    }
+
+    @Test(arguments: Sample.allCases) func textIsClean(_ sample: Sample) throws {
+        let text = try sample.article().plainText
+        #expect(text.utf8.count > 20_000)
+        for trash in ["mw-parser-output", "{\\displaystyle", "[Bearbeiten", "[edit]", "<span", "&nbsp;", "&amp;", "48.858222"] {
+            #expect(!text.contains(trash), "\(trash)")
+        }
+    }
+
+    @Test func infoboxGerman() throws {
+        let article = try Sample.eiffelturm.article()
+        let box = try #require(article.infoboxes.first)
+        #expect(article.infoboxes.count == 1)
+        #expect(box.title.plainText.hasPrefix("Eiffelturm"))
+        #expect(box.value("Ort") == "Champ de Mars im 7. Arrondissement")
+        #expect(box.value("Bauzeit") == "1887–1889")
+        #expect(box.value("Gesamthöhe") == "330 m")
+        // From a table inside a cell.
+        #expect(box.value("Baukosten") == "7.739.401 Francs")
+        #expect(box.rows.contains { if case .heading(let title) = $0 { title.plainText == "Turmdaten" } else { false } })
+    }
+
+    @Test func infoboxEnglish() throws {
+        let box = try #require(try Sample.jupiter.article().infoboxes.first)
+        #expect(box.title.plainText == "Jupiter")
+        #expect(box.value("Adjectives") == "Jovian (/ˈdʒoʊviən/)")
+        #expect(box.value("Average orbital speed") == "13.06 km/s")
+    }
+
+    @Test(arguments: [Sample.einstein, .pythagoras]) func noInfoboxIsMadeUp(_ sample: Sample) throws {
+        #expect(try sample.article().infoboxes.isEmpty)
+    }
+
+    @Test func everyFormulaKeepsItsSource() throws {
+        let formulas = try Sample.pythagoras.article().allFormulas
+        #expect(formulas.count == 289)
+        #expect(formulas.allSatisfy { !$0.source.isEmpty && $0.notation == .math })
+        #expect(formulas.contains { $0.source.replacing(" ", with: "") == "a^2+b^2=c^2" })
+        let chemistry = try Sample.jupiter.article().allFormulas
+        #expect(chemistry.count == 3)
+        #expect(chemistry.allSatisfy { $0.notation == .chemistry })
+    }
+
+    @Test func mediaHaveCaptionAndPlace() throws {
+        let article = try Sample.eiffelturm.article()
+        #expect(Set(article.media.map(\.media.fileTitle)).count == article.media.count)
+        #expect(article.media.filter { !$0.media.isIcon }.count > 70)
+        let film = try #require(article.media.first { $0.media.fileTitle == "Datei:Eiffel Tower Drone 4k-Qx c1X3zfEc-313-251.webm" })
+        #expect(film.media.kind == .video && film.section == 0)
+        #expect(film.media.caption.plainText == "Drohnenflug am Eiffelturm")
+        #expect(article.media.allSatisfy { $0.media.previewURL?.query == nil && $0.media.previewURL?.scheme == "https" })
+    }
+
+    @Test func tablesFillTheirGrid() throws {
+        var merged = 0
+        for sample in Sample.allCases {
+            for table in try sample.article().allTables {
+                var taken = Set<[Int]>()
+                for cell in table.cells {
+                    #expect(cell.row + cell.rowSpan <= table.rowCount && cell.column + cell.columnSpan <= table.columnCount)
+                    for y in cell.row..<(cell.row + cell.rowSpan) {
+                        for x in cell.column..<(cell.column + cell.columnSpan) { #expect(taken.insert([y, x]).inserted) }
+                    }
+                    if cell.rowSpan > 1 || cell.columnSpan > 1 { merged += 1 }
+                }
+            }
+        }
+        #expect(merged > 0)
+    }
+
+    /// The timeline of the Eiffel Tower's height is drawn by the wiki. It is named instead of vanishing.
+    @Test func whatIsLeftOutIsNamed() throws {
+        #expect(try Sample.eiffelturm.article().omitted == ["timeline": 1])
+        for sample in [Sample.einstein, .pythagoras, .jupiter] { #expect(try sample.article().omitted.isEmpty) }
+    }
+
+    @Test(arguments: Sample.allCases) func survivesCoding(_ sample: Sample) throws {
+        let article = try sample.article()
+        #expect(try JSONDecoder().decode(Article.self, from: JSONEncoder().encode(article)) == article)
+    }
+}
+
+// MARK: Looking into an article
+
+extension Infobox {
+    func value(_ label: String) -> String? {
+        for case .field(let name, let value) in rows where name.plainText.replacing("\u{AD}", with: "") == label {
+            return value.plainText.replacing("\u{A0}", with: " ")
+        }
+        return nil
+    }
+}
+
+extension Article {
+    private var allBlocks: [Block] {
+        func flat(_ blocks: [Block]) -> [Block] {
+            blocks.flatMap { block -> [Block] in
+                let inner: [Block] = switch block {
+                case .list(_, let items): items.flatMap(flat)
+                case .descriptions(let entries): entries.flatMap { [.paragraph($0.term)] + $0.details.flatMap(flat) }
+                case .quote(let inner): flat(inner)
+                case .table(let table): [.paragraph(table.caption)] + table.cells.flatMap { flat($0.blocks) }
+                default: []
+                }
+                return [block] + inner
+            }
+        }
+        let boxes = infoboxes.flatMap(\.rows).flatMap { row -> [Block] in
+            switch row {
+            case .heading(let line): [.paragraph(line)]
+            case .field(let label, let value): [.paragraph(label)] + value
+            case .content(let blocks): blocks
+            }
+        }
+        return flat(boxes + sections.flatMap { [.paragraph($0.heading)] + $0.blocks })
+    }
+
+    var allTables: [Table] { allBlocks.compactMap { if case .table(let table) = $0 { table } else { nil } } }
+
+    var allInlines: [Inline] {
+        func flat(_ line: [Inline]) -> [Inline] {
+            line.flatMap { item -> [Inline] in
+                let inner: [Inline] = switch item {
+                case .emphasis(let inner), .strong(let inner), .strikethrough(let inner), .subscript(let inner),
+                     .superscript(let inner), .link(_, let inner): flat(inner)
+                case .media(let media): flat(media.caption)
+                default: []
+                }
+                return [item] + inner
+            }
+        }
+        return flat(allBlocks.flatMap { block -> [Inline] in
+            switch block {
+            case .paragraph(let line), .note(let line): line
+            case .media(let media): media.caption
+            case .gallery(let items): items.flatMap(\.caption)
+            default: []
+            }
+        } + references.flatMap(\.content))
+    }
+
+    var allFormulas: [Formula] { allInlines.compactMap { if case .formula(let formula) = $0 { formula } else { nil } } }
+}

@@ -1,0 +1,12 @@
+# Sources
+
+Responses of `/w/rest.php/v1/page/{title}/with_html`, loaded on 27 December 2026 and unchanged. The texts are by the authors of Wikipedia, licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The authors are listed in the history of each article. The files hold no pictures.
+
+| File | Article | Revision | History |
+| --- | --- | --- | --- |
+| `de_Eiffelturm.json` | Eiffelturm | [273119029](https://de.wikipedia.org/w/index.php?oldid=273119029) | [Authors](https://de.wikipedia.org/w/index.php?title=Eiffelturm&action=history) |
+| `de_Einstein.json` | Albert Einstein | [273322656](https://de.wikipedia.org/w/index.php?oldid=273322656) | [Authors](https://de.wikipedia.org/w/index.php?title=Albert_Einstein&action=history) |
+| `de_Pythagoras.json` | Satz des Pythagoras | [273056186](https://de.wikipedia.org/w/index.php?oldid=273056186) | [Authors](https://de.wikipedia.org/w/index.php?title=Satz_des_Pythagoras&action=history) |
+| `en_Jupiter.json` | Jupiter | [1392275269](https://en.wikipedia.org/w/index.php?oldid=1392275269) | [Authors](https://en.wikipedia.org/w/index.php?title=Jupiter&action=history) |
+
+`../../MediaWikiClientTests/search.json` is a complete answer of the search. `files.json` holds three entries of a longer answer about files, shortened to the fields that are read.

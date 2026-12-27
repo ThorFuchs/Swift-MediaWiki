@@ -1,0 +1,497 @@
+// SPDX-License-Identifier: Apache-2.0
+import Foundation
+import SwiftHTML
+
+/// Reads the HTML that MediaWiki produces for its REST API (Parsoid), version 2.x.
+///
+/// The document stays inside one synchronous call, because its nodes are not `Sendable`.
+struct ArticleParser {
+    private let limits: ArticleLimits
+    private let ownPage: String
+    private var sections: [Section] = []
+    private var infoboxes: [Infobox] = []
+    private var references: [Reference] = []
+    private var referenceIDs: Set<String> = []
+    private var omitted: [String: Int] = [:]
+
+    static func parse(html: String, source: ArticleSource, limits: ArticleLimits) throws(ArticleError) -> Article {
+        do {
+            let document = try HTMLDocument.parse(html)
+            _ = try document.rootNode.walk(limits: HTMLTraversalLimits(
+                maximumNodes: limits.maximumNodes, maximumDepth: limits.maximumDepth)) { _, _ in }
+            try check(document, source: source)
+            guard let body = document.body else { throw ArticleError.unreadableHTML }
+            var parser = ArticleParser(limits: limits, ownPage: source.key)
+            var article = try parser.article(body)
+            article.isDisambiguation = try !document.select("meta[property=mw:PageProp/disambiguation]").isEmpty
+            return article
+        } catch let error as ArticleError {
+            throw error
+        } catch let error as HTMLTraversalError {
+            throw error == .nodeLimit || error == .depthLimit ? .tooLarge : .unreadableHTML
+        } catch {
+            throw .unreadableHTML
+        }
+    }
+
+    private init(limits: ArticleLimits, ownPage: String) {
+        self.limits = limits
+        self.ownPage = ownPage
+    }
+
+    private static func check(_ document: HTMLDocument, source: ArticleSource) throws {
+        let version = try document.select("meta[property=mw:htmlVersion]").first?.attribute("content")
+        guard let version, version.hasPrefix("2.") else { throw ArticleError.unsupportedHTMLVersion(version) }
+        if let about = try document.select("html").first?.attribute("about"), about.contains("/revision/"),
+           !about.hasSuffix("/revision/\(source.revisionID)") {
+            throw ArticleError.differentRevision
+        }
+    }
+
+    private mutating func article(_ body: HTMLElement) throws -> Article {
+        sections = [Section(anchor: "", level: 1, heading: [], blocks: [])]
+        try read(sectionContent: body, into: 0)
+        var uses: [MediaUse] = [], seen: Set<String> = []
+        func add(_ found: [Media], _ section: Int) {
+            for media in found where seen.insert(media.fileTitle).inserted {
+                uses.append(MediaUse(media: media, section: section))
+            }
+        }
+        for box in infoboxes {
+            for row in box.rows {
+                switch row {
+                case .heading(let content): add(content.media, 0)
+                case .field(let label, let value): add(label.media + value.media, 0)
+                case .content(let blocks): add(blocks.media, 0)
+                }
+            }
+        }
+        for (index, section) in sections.enumerated() { add(section.heading.media + section.blocks.media, index) }
+        return Article(isDisambiguation: false, sections: sections, infoboxes: infoboxes, references: references, media: uses, omitted: omitted)
+    }
+
+    // MARK: Sections
+
+    private mutating func read(sectionContent element: HTMLElement, into index: Int) throws {
+        var flow: [HTMLNode] = []
+        for child in try children(element.node) {
+            guard let inner = child.element, inner.tagName == "section" else { flow.append(child); continue }
+            sections[index].blocks += try blocks(flow)
+            flow = []
+            if let heading = try heading(of: inner) {
+                let level = Int(heading.tagName.dropFirst()) ?? 2
+                sections.append(Section(anchor: try heading.attribute("id") ?? "", level: level,
+                                        heading: try inlines(children(heading.node)).tidy, blocks: []))
+                try read(sectionContent: inner, into: sections.count - 1)
+            } else {
+                try read(sectionContent: inner, into: index)
+            }
+        }
+        sections[index].blocks += try blocks(flow)
+    }
+
+    private func heading(of section: HTMLElement) throws -> HTMLElement? {
+        for child in try children(section.node) {
+            guard let element = child.element else { continue }
+            if Self.headings.contains(element.tagName) { return element }
+            if try classes(element).contains("mw-heading") {
+                return try children(element.node).lazy.compactMap(\.element).first { Self.headings.contains($0.tagName) }
+            }
+        }
+        return nil
+    }
+
+    // MARK: Blocks
+
+    private mutating func blocks(_ nodes: [HTMLNode]) throws -> [Block] {
+        var result: [Block] = [], line: [Inline] = []
+        func flush() {
+            let content = line.tidy
+            line = []
+            guard !content.isEmpty else { return }
+            // A picture on a line of its own is a block.
+            if content.allSatisfy({ if case .media = $0 { true } else { false } }) {
+                result += content.media.map(Block.media)
+            } else {
+                result.append(.paragraph(content))
+            }
+        }
+        for node in nodes {
+            guard let element = node.element, try isBlock(element) else {
+                line += try inlines([node])
+                continue
+            }
+            if try isSkipped(element) { continue }
+            flush()
+            result += try block(element)
+        }
+        flush()
+        return result
+    }
+
+    private mutating func block(_ element: HTMLElement) throws -> [Block] {
+        let classes = try classes(element), tag = element.tagName
+        if try isInfobox(element, classes) {
+            if let table = tag == "table" ? element : try element.select("table").first {
+                infoboxes.append(try infobox(table))
+                return []
+            }
+        }
+        if classes.contains("mw-references-wrap") || classes.contains("references") { return try referenceList(element) }
+        if !classes.isDisjoint(with: Self.notes) {
+            let content = try inlines(children(element.node)).tidy
+            return content.isEmpty ? [] : [.note(content)]
+        }
+        if tag == "ul", classes.contains("gallery") { return try gallery(element) }
+        switch tag {
+        case "figure":
+            return try media(element).map { [.media($0)] } ?? []
+        case "ul", "ol":
+            var items: [[Block]] = []
+            for child in try children(element.node) {
+                guard let item = child.element, !(try isSkipped(item)) else { continue }
+                let content = try blocks(item.tagName == "li" ? children(item.node) : [child])
+                if !content.isEmpty { items.append(content) }
+            }
+            return items.isEmpty ? [] : [.list(ordered: tag == "ol", items: items)]
+        case "dl":
+            return try descriptions(element)
+        case "table":
+            return try table(element).map { [.table($0)] } ?? []
+        case "blockquote":
+            return try quote(element)
+        case "pre":
+            return [.preformatted(try rawText(element.node))]
+        case "hr":
+            return []
+        case _ where Self.headings.contains(tag):
+            // The heading of a section is already in the section. Others are lines in bold.
+            if element.parent?.tagName == "section" { return [] }
+            let content = try inlines(children(element.node)).tidy
+            return content.isEmpty ? [] : [.paragraph([.strong(content)])]
+        default:
+            if classes.contains("mw-heading"), element.parent?.tagName == "section" { return [] }
+            return classes.contains("Vorlage_Zitat") ? try quote(element) : try blocks(children(element.node))
+        }
+    }
+
+    private mutating func quote(_ element: HTMLElement) throws -> [Block] {
+        let content = try blocks(children(element.node))
+        if content.count == 1, case .quote = content[0] { return content }
+        return content.isEmpty ? [] : [.quote(content)]
+    }
+
+    private mutating func descriptions(_ element: HTMLElement) throws -> [Block] {
+        var entries: [Description] = []
+        for child in try children(element.node) {
+            guard let item = child.element, !(try isSkipped(item)) else { continue }
+            if item.tagName == "dt" {
+                entries.append(Description(term: try inlines(children(item.node)).tidy, details: []))
+            } else {
+                let content = try blocks(children(item.node))
+                guard !content.isEmpty else { continue }
+                if entries.isEmpty { entries.append(Description(term: [], details: [])) }
+                entries[entries.count - 1].details.append(content)
+            }
+        }
+        return entries.isEmpty ? [] : [.descriptions(entries)]
+    }
+
+    private mutating func gallery(_ element: HTMLElement) throws -> [Block] {
+        var items: [Media] = []
+        for box in try children(element.node).compactMap(\.element) {
+            // The media sits in one part of the box, its caption in another.
+            guard let holder = try box.select("[typeof*=mw:File]").first, var item = try media(holder) else { continue }
+            if let text = try box.select(".gallerytext").first {
+                item.caption = try inlines(children(text.node)).tidy
+            }
+            items.append(item)
+        }
+        return items.isEmpty ? [] : [.gallery(items)]
+    }
+
+    private mutating func referenceList(_ element: HTMLElement) throws -> [Block] {
+        var ids: [String] = []
+        for item in try element.select("li[id^=cite_note]") {
+            guard let id = try item.attribute("id"), referenceIDs.insert(id).inserted else { continue }
+            let text = try item.select(".mw-reference-text").first ?? item
+            references.append(Reference(id: id, label: try item.attribute("data-mw-footnote-number") ?? "",
+                                        content: try inlines(children(text.node)).tidy))
+            ids.append(id)
+        }
+        return ids.isEmpty ? [] : [.references(ids)]
+    }
+
+    // MARK: Tables
+
+    /// Rows of this table only, not of tables inside its cells.
+    private func rows(of table: HTMLElement) throws -> [HTMLElement] {
+        var rows: [HTMLElement] = []
+        for child in try children(table.node).compactMap(\.element) {
+            if child.tagName == "tr" { rows.append(child) }
+            if ["tbody", "thead", "tfoot"].contains(child.tagName) {
+                rows += try children(child.node).compactMap(\.element).filter { $0.tagName == "tr" }
+            }
+        }
+        return rows
+    }
+
+    private func cells(of row: HTMLElement) throws -> [HTMLElement] {
+        try children(row.node).compactMap(\.element).filter { $0.tagName == "td" || $0.tagName == "th" }
+    }
+
+    private func caption(of table: HTMLElement) throws -> HTMLElement? {
+        try children(table.node).lazy.compactMap(\.element).first { $0.tagName == "caption" }
+    }
+
+    private mutating func table(_ element: HTMLElement) throws -> Table? {
+        let rows = try rows(of: element)
+        var occupied: Set<[Int]> = [], cells: [Table.Cell] = [], columnCount = 0
+        for (row, line) in rows.enumerated() {
+            var column = 0
+            for cell in try self.cells(of: line) {
+                while occupied.contains([row, column]) { column += 1 }
+                let columns = min(max(Int(try cell.attribute("colspan") ?? "") ?? 1, 1), 1000)
+                // 0 means "to the end of the table".
+                let wanted = Int(try cell.attribute("rowspan") ?? "") ?? 1
+                let height = wanted == 0 ? rows.count - row : min(max(wanted, 1), rows.count - row)
+                guard occupied.count + columns * height <= limits.maximumTableCells else { throw ArticleError.tooLarge }
+                for y in row..<(row + height) { for x in column..<(column + columns) { occupied.insert([y, x]) } }
+                cells.append(Table.Cell(row: row, column: column, rowSpan: height, columnSpan: columns,
+                                        isHeader: cell.tagName == "th", blocks: try blocks(children(cell.node))))
+                column += columns
+                columnCount = max(columnCount, column)
+            }
+        }
+        guard cells.contains(where: { !$0.blocks.isEmpty }) else { return nil }
+        let title = try caption(of: element).map { try inlines(children($0.node)).tidy } ?? []
+        return Table(caption: title, rowCount: rows.count, columnCount: columnCount, cells: cells)
+    }
+
+    private mutating func infobox(_ table: HTMLElement) throws -> Infobox {
+        var box = Infobox(title: try caption(of: table).map { try inlines(children($0.node)).tidy } ?? [], rows: [])
+        for row in try rows(of: table) where !(try isSkipped(row)) {
+            let cells = try cells(of: row).filter { !(try isSkipped($0)) }
+            guard let first = cells.first else { continue }
+            if cells.count == 1 {
+                let content = try blocks(children(first.node))
+                guard !content.isEmpty else { continue }
+                let isHeading = try first.tagName == "th"
+                    || (first.attribute("style") ?? "").replacing(" ", with: "").contains("font-weight:bold")
+                if isHeading, content.media.isEmpty {
+                    let line = content.asLine
+                    if box.title.isEmpty, box.rows.isEmpty { box.title = line } else { box.rows.append(.heading(line)) }
+                } else {
+                    box.rows += Self.fields(content) ?? [.content(content)]
+                }
+            } else {
+                var label = try blocks(children(first.node)).asLine
+                label.dropTrailingColon()
+                var value: [Block] = []
+                for cell in cells.dropFirst() { value += try blocks(children(cell.node)) }
+                if label.isEmpty, value.isEmpty { continue }
+                box.rows.append(label.isEmpty ? .content(value) : .field(label: label, value: value))
+            }
+        }
+        return box
+    }
+
+    /// Some infoboxes keep a group of fields in a table of its own inside one cell.
+    private static func fields(_ blocks: [Block]) -> [Infobox.Row]? {
+        var rows: [Infobox.Row] = []
+        for block in blocks {
+            guard case .table(let table) = block, table.columnCount == 2, table.caption.isEmpty else { return nil }
+            for row in 0..<table.rowCount {
+                let cells = table.cells.filter { $0.row == row }
+                guard let first = cells.first else { continue }
+                if cells.count == 1 {
+                    rows.append(first.isHeader ? .heading(first.blocks.asLine) : .content(first.blocks))
+                } else {
+                    var label = first.blocks.asLine
+                    label.dropTrailingColon()
+                    rows.append(.field(label: label, value: cells[1].blocks))
+                }
+            }
+        }
+        return rows.isEmpty ? nil : rows
+    }
+
+    // MARK: Lines
+
+    private mutating func inlines(_ nodes: [HTMLNode]) throws -> [Inline] {
+        var result: [Inline] = []
+        for node in nodes {
+            if let text = node.wholeText { result.append(.text(text)); continue }
+            guard let element = node.element, !(try isSkipped(element)) else { continue }
+            result += try inline(element)
+        }
+        return result
+    }
+
+    private mutating func inline(_ element: HTMLElement) throws -> [Inline] {
+        let types = try tokens(element, "typeof")
+        if types.contains("mw:Extension/ref") { return try referenceMark(element) }
+        if types.contains(where: { $0.hasPrefix("mw:File") }) { return try media(element).map { [.media($0)] } ?? [] }
+        func content() throws -> [Inline] { try inlines(children(element.node)) }
+        switch element.tagName {
+        case "br": return [.lineBreak]
+        case "b", "strong": return [.strong(try content())]
+        case "i", "em", "cite", "dfn", "var": return [.emphasis(try content())]
+        case "s", "del", "strike": return [.strikethrough(try content())]
+        case "sub": return [.subscript(try content())]
+        case "sup": return [.superscript(try content())]
+        case "code", "tt", "kbd", "samp": return [.code(try rawText(element.node))]
+        case "q": return [.text("“")] + (try content()) + [.text("”")]
+        case "math": return try formula(element)
+        case "a":
+            let content = try content()
+            guard let target = try target(element), !content.isEmpty else { return content }
+            return [.link(target, content)]
+        case "img", "video", "audio":
+            return try media(element).map { [.media($0)] } ?? []
+        case _ where try isBlock(element):
+            // A block where only a line fits, such as a list in a caption.
+            return [.lineBreak] + (try blocks([element.node]).asLine) + [.lineBreak]
+        default:
+            return try content()
+        }
+    }
+
+    private func referenceMark(_ element: HTMLElement) throws -> [Inline] {
+        guard let link = try element.select("a").first, let href = try link.attribute("href"),
+              let hash = href.firstIndex(of: "#") else { return [] }
+        let id = String(href[href.index(after: hash)...])
+        return [.reference(id: id.removingPercentEncoding ?? id, mark: try link.text())]
+    }
+
+    private mutating func formula(_ element: HTMLElement) throws -> [Inline] {
+        struct Extension: Decodable {
+            struct Body: Decodable { let extsrc: String? }
+            let name: String?, body: Body?
+        }
+        guard let data = try element.attribute("data-mw"),
+              let value = try? JSONDecoder().decode(Extension.self, from: Data(data.utf8)),
+              let source = value.body?.extsrc else { omit("math"); return [] }
+        let isDisplay = try element.attribute("display") == "block" || classes(element).contains("mwe-math-element-block")
+        return [.formula(Formula(source: source.trimmingCharacters(in: .whitespacesAndNewlines),
+                                 notation: value.name == "chem" || value.name == "ce" ? .chemistry : .math,
+                                 isDisplay: isDisplay))]
+    }
+
+    private func target(_ link: HTMLElement) throws -> LinkTarget? {
+        guard let href = try link.attribute("href"), !href.isEmpty else { return nil }
+        if href.hasPrefix("./") || href.hasPrefix("#") {
+            let parts = href.drop { $0 == "." || $0 == "/" }.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+            func decode(_ text: Substring) -> String { text.removingPercentEncoding ?? String(text) }
+            let anchor = parts.count > 1 && !parts[1].isEmpty ? decode(parts[1]) : nil
+            // A query leads to an editor or another tool of the wiki, not to a page to read.
+            let page = decode(parts[0])
+            if parts[0].contains("?") { return nil }
+            if page.isEmpty || page == ownPage { return anchor.map(LinkTarget.anchor) }
+            return .page(title: page.replacing("_", with: " "), anchor: anchor)
+        }
+        let absolute = href.hasPrefix("//") ? "https:" + href : href
+        guard let url = URL(string: absolute), let scheme = url.scheme?.lowercased(),
+              ["https", "http", "mailto"].contains(scheme) else { return nil }
+        return .external(url)
+    }
+
+    // MARK: Media
+
+    private mutating func media(_ element: HTMLElement) throws -> Media? {
+        let tags = ["img", "video", "audio"]
+        let file = tags.contains(element.tagName) ? element : try element.select("img, video, audio").first
+        guard let file, let resource = try file.attribute("resource"), resource.hasPrefix("./") else {
+            omit("media")
+            return nil
+        }
+        let title = String(resource.dropFirst(2).prefix { $0 != "?" && $0 != "#" })
+        let isMovie = file.tagName != "img"
+        func number(_ name: String) throws -> Int? { try file.attribute(name).flatMap(Int.init) }
+        let kind: Media.Kind = switch (file.tagName, try file.attribute("data-file-type")) {
+        case ("video", _): .video
+        case ("audio", _): .audio
+        case (_, "bitmap"): .bitmap
+        case (_, "drawing"): .drawing
+        case (_, "video"): .video
+        case (_, "audio"): .audio
+        default: .other
+        }
+        // Without a frame the caption is only a tooltip, which often repeats the file name.
+        let isFramed = try tokens(element, "typeof").contains { $0 == "mw:File/Thumb" || $0 == "mw:File/Frame" }
+        var caption: [Inline] = []
+        if isFramed, let text = try element.select("figcaption").first { caption = try inlines(children(text.node)).tidy }
+        return Media(
+            fileTitle: (title.removingPercentEncoding ?? title).replacing("_", with: " "), kind: kind,
+            previewURL: try file.attribute(isMovie ? "poster" : "src").flatMap(Self.pictureURL),
+            originalWidth: try number("data-file-width"), originalHeight: try number("data-file-height"),
+            displayWidth: try number("width"), displayHeight: try number("height"),
+            alternativeText: try file.attribute("alt") ?? "", caption: caption)
+    }
+
+    /// The address without the counters that the wiki adds to it.
+    private static func pictureURL(_ text: String) -> URL? {
+        guard var parts = URLComponents(string: text.hasPrefix("//") ? "https:" + text : text),
+              parts.scheme == "https" else { return nil }
+        parts.query = nil
+        return parts.url
+    }
+
+    // MARK: What a node is
+
+    private static let headings: Set<String> = ["h1", "h2", "h3", "h4", "h5", "h6"]
+    private static let notes: Set<String> = ["hatnote", "hauptartikel", "sieheauch"]
+    private static let blockTags: Set<String> = headings.union([
+        "p", "div", "ul", "ol", "dl", "table", "figure", "blockquote", "pre", "hr", "center", "section", "article",
+        "aside", "header", "footer", "nav", "details", "summary", "address",
+    ])
+    /// Carry nothing to read.
+    private static let silentTags: Set<String> = ["style", "script", "noscript", "template", "link", "meta", "wbr", "col", "colgroup"]
+    /// Would carry something, but have no form here.
+    private static let unsupportedTags: Set<String> = ["svg", "iframe", "object", "embed", "canvas", "map", "form", "input", "button", "select", "textarea"]
+    /// Pictures that a program of the wiki draws from data.
+    private static let unsupportedExtensions: Set<String> = ["timeline", "graph", "chart", "score", "mapframe", "hiero", "inputbox"]
+    private static let skippedClasses: Set<String> = [
+        "mw-editsection", "mw-cite-backlink", "mw-empty-elt", "navbox", "navbox-styles", "navileiste", "NavFrame",
+        "metadata", "noprint", "shortdescription", "sisterproject", "sistersitebox", "portal-bar", "authority-control",
+        "normdaten-typ-p", "normdaten-typ-s", "normdaten-typ-k", "normdaten-typ-g", "normdaten-typ-u",
+    ]
+
+    private func isBlock(_ element: HTMLElement) throws -> Bool { Self.blockTags.contains(element.tagName) }
+
+    private func isInfobox(_ element: HTMLElement, _ classes: Set<String>) throws -> Bool {
+        guard element.tagName == "table" || element.tagName == "div" else { return false }
+        return classes.contains { $0.lowercased() == "infobox" }
+    }
+
+    private mutating func isSkipped(_ element: HTMLElement) throws -> Bool {
+        if Self.silentTags.contains(element.tagName) { return true }
+        if Self.unsupportedTags.contains(element.tagName) { omit(element.tagName); return true }
+        if !(try classes(element).isDisjoint(with: Self.skippedClasses)) { return true }
+        for type in try tokens(element, "typeof") where type.hasPrefix("mw:Extension/") {
+            let name = String(type.dropFirst("mw:Extension/".count))
+            if Self.unsupportedExtensions.contains(name) { omit(name); return true }
+        }
+        guard let style = try element.attribute("style") else { return false }
+        return style.replacing(" ", with: "").lowercased().contains("display:none")
+    }
+
+    private mutating func omit(_ name: String) { omitted[name, default: 0] += 1 }
+
+    private func classes(_ element: HTMLElement) throws -> Set<String> { try tokens(element, "class") }
+
+    private func tokens(_ element: HTMLElement, _ name: String) throws -> Set<String> {
+        guard let value = try element.attribute(name) else { return [] }
+        return Set(value.split(whereSeparator: \.isWhitespace).map(String.init))
+    }
+
+    private func children(_ node: HTMLNode) throws -> [HTMLNode] {
+        try node.children(maximumCount: limits.maximumNodes)
+    }
+
+    private func rawText(_ node: HTMLNode) throws -> String {
+        if let text = node.wholeText { return text }
+        if node.element?.tagName == "br" { return "\n" }
+        return try children(node).map(rawText).joined()
+    }
+}

@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: Apache-2.0
+import Foundation
+import Testing
+@testable import MediaWikiArticle
+
+private let source = ArticleSource(wiki: .wikipedia("en")!, title: "Own page", key: "Own_page", pageID: 1, revisionID: 2,
+                                   revisedAt: "2026-12-27T00:00:00Z", licenseTitle: "CC", licenseURL: nil)
+
+private func parse(_ body: String, version: String = "2.8.0", revision: Int = 2, limits: ArticleLimits = .init()) throws -> Article {
+    try ArticleParser.parse(html: """
+        <!DOCTYPE html><html about="https://en.wikipedia.org/wiki/Special:Redirect/revision/\(revision)"><head>\
+        <meta property="mw:htmlVersion" content="\(version)"/></head><body>\(body)</body></html>
+        """, source: source, limits: limits)
+}
+
+private func lead(_ body: String) throws -> [Block] {
+    try parse("<section data-mw-section-id='0'>\(body)</section>").sections[0].blocks
+}
+
+@Suite struct ParserTests {
+    @Test func nestedSectionsBecomeAFlatOutline() throws {
+        let article = try parse("""
+            <section><p>Lead</p></section><section><h2 id="A">A</h2><p>a</p>\
+            <section><div class="mw-heading"><h3 id="B_c">B <i>c</i></h3></div><p>b</p></section></section>
+            """)
+        #expect(article.sections.map(\.level) == [1, 2, 3])
+        #expect(article.sections.map(\.title) == ["", "A", "B c"])
+        #expect(article.sections.map(\.blocks.plainText) == ["Lead", "a", "b"])
+    }
+
+    @Test func spaceIsCollapsedAsInABrowser() throws {
+        #expect(try lead("<p> One\n <b> two </b> three <br/> four\u{A0}five </p>") == [.paragraph([
+            .text("One "), .strong([.text("two ")]), .text("three"), .lineBreak, .text("four\u{A0}five"),
+        ])])
+    }
+
+    @Test func linksKnowWhereTheyLead() throws {
+        #expect(try lead("""
+            <p><a href="./Caf%C3%A9_au_lait#Milk">1</a><a href="./Own_page#Here">2</a><a href="//example.org/a">3</a>\
+            <a href="javascript:alert(1)">4</a><a href="./Missing?action=edit&amp;redlink=1">5</a></p>
+            """) == [.paragraph([
+                .link(.page(title: "Café au lait", anchor: "Milk"), [.text("1")]),
+                .link(.anchor("Here"), [.text("2")]),
+                .link(.external(URL(string: "https://example.org/a")!), [.text("3")]),
+                .text("45"),
+            ])])
+    }
+
+    @Test func hiddenPartsAndNavigationAreLeftOut() throws {
+        #expect(try lead("""
+            <p>Seen<span style="display: none">hidden</span><style>.a{}</style></p>\
+            <div class="navbox">Navigation</div><table class="infobox"><tr><th>Label</th><td>Value</td></tr></table>
+            """) == [.paragraph([.text("Seen")])])
+    }
+
+    @Test func mergedCellsMoveTheFollowing() throws {
+        let blocks = try lead("""
+            <table><tr><td rowspan="2">a</td><td colspan="2">b</td></tr><tr><td>c</td><td>d</td></tr>\
+            <tr><td colspan="3"><table><tr><td>x</td></tr></table></td></tr></table>
+            """)
+        guard case .table(let table)? = blocks.first else { Issue.record("no table"); return }
+        #expect(table.rowCount == 3 && table.columnCount == 3)
+        #expect(table.cells.map { [$0.row, $0.column, $0.rowSpan, $0.columnSpan] }
+            == [[0, 0, 2, 1], [0, 1, 1, 2], [1, 1, 1, 1], [1, 2, 1, 1], [2, 0, 1, 3]])
+    }
+
+    @Test func hugeSpansAreRefused() {
+        let row = "<tr>" + String(repeating: "<td colspan='1000'>x</td>", count: 60) + "</tr>"
+        #expect(throws: ArticleError.tooLarge) { try lead("<table>\(row)</table>") }
+    }
+
+    @Test func formulaWithoutSourceIsNamed() throws {
+        let article = try parse("<section><p>x <math><mi>a</mi></math></p></section>")
+        #expect(article.omitted == ["math": 1])
+    }
+
+    @Test func versionAndRevisionAreChecked() {
+        #expect(throws: ArticleError.unsupportedHTMLVersion("3.0.0")) { try parse("<p>x</p>", version: "3.0.0") }
+        #expect(throws: ArticleError.differentRevision) { try parse("<p>x</p>", revision: 3) }
+    }
+
+    @Test func tooManyOrTooDeepNodesAreRefused() {
+        var limits = ArticleLimits()
+        limits.maximumNodes = 50
+        #expect(throws: ArticleError.tooLarge) { try parse(String(repeating: "<p>x</p>", count: 60), limits: limits) }
+        #expect(throws: ArticleError.tooLarge) {
+            try parse(String(repeating: "<div>", count: 300) + "x" + String(repeating: "</div>", count: 300))
+        }
+    }
+
+    @Test func otherResponsesAreRefused() {
+        #expect(throws: ArticleError.malformedResponse) { try ArticlePage(response: Data("<html>".utf8), wiki: source.wiki) }
+    }
+
+    @Test func pagesWithSeveralMeaningsAreMarked() throws {
+        #expect(try parse("<section><ul><li>A</li></ul><meta property='mw:PageProp/disambiguation'/></section>").isDisambiguation)
+        #expect(try !parse("<section><p>A</p></section>").isDisambiguation)
+    }
+
+    @Test func hostsAreCheckedStrictly() {
+        #expect(Wiki(host: "DE.wikipedia.org")?.host == "de.wikipedia.org")
+        for bad in ["", "localhost", "a.b/c", "user@a.b", "a.b:80", "a..b", "-a.b"] { #expect(Wiki(host: bad) == nil, "\(bad)") }
+        #expect(Wiki.wikipedia("evil.example") == nil)
+    }
+}
