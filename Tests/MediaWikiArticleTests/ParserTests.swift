@@ -116,6 +116,33 @@ private func lead(_ body: String) throws -> [Block] {
         #expect(try lead("<div style='position:relative'>\(image("Map.png"))<p>Text</p></div>").count == 2)
     }
 
+    /// Built like the infobox of Berlin in German, revision 273158365: flag and coat of arms on the left, a map on the right.
+    @Test func infoboxKnowsWhatStandsBelowAPicture() throws {
+        func image(_ name: String) -> String { "<figure typeof='mw:File'><a href='./X'><img resource='./File:\(name)' src='//x.org/a'/></a><figcaption>Tip</figcaption></figure>" }
+        let article = try parse("""
+            <section><table class="wikitable infobox"><tbody><tr><th colspan="2">Berlin</th></tr>\
+            <tr><td>\(image("Flag.svg"))</td><td rowspan="4">\(image("Map.svg"))</td></tr>\
+            <tr><td><a href="./Flag">Flag line</a></td></tr><tr style="display:none"><td>Hidden</td></tr>\
+            <tr><td>\(image("Arms.svg"))</td></tr><tr><td>Arms line</td></tr><tr><th colspan="2">Basics</th></tr>\
+            <tr><td colspan="2"><table><tr><td>Area:</td><td>1</td></tr><tr><td>People:</td><td>2</td></tr></table></td></tr>\
+            </tbody></table></section>
+            """)
+        let box = try #require(article.infoboxes.first), grid = box.grid
+        #expect(box.title.plainText == "Berlin" && grid.columnCount == 2)
+        #expect(grid.cells.first?.blocks.plainText == "Berlin" && grid.cells.first?.columnSpan == 2)
+        func cell(_ file: String) throws -> Table.Cell { try #require(grid.cells.first { $0.blocks.media.first?.fileTitle == file }) }
+        let flag = try cell("File:Flag.svg"), map = try cell("File:Map.svg")
+        #expect(flag.row == 1 && flag.column == 0)
+        #expect(map.row == 1 && map.column == 1 && map.rowSpan == 4)
+        let line = try #require(grid.cells.first { $0.row == 2 })
+        #expect(line.column == 0 && line.columnSpan == 1)
+        #expect(!grid.cells.contains { $0.blocks.plainText == "Hidden" })
+        // Every entry knows its row, and the table inside a cell gives two from the same.
+        #expect(box.gridRows == [1, 2, 4, 5, 6, 7, 7] && box.rows.count == 7)
+        #expect(box.rows[1] == .content([.paragraph([.link(.page(title: "Flag", anchor: nil), [.text("Flag line")])])]))
+        #expect(box.rows[5] == .field(label: [.text("Area")], value: [.paragraph([.text("1")])]))
+    }
+
     @Test func spaceIsCollapsedAsInABrowser() throws {
         #expect(try lead("<p> One\n <b> two </b> three <br/> four\u{A0}five </p>") == [.paragraph([
             .text("One "), .strong([.text("two ")]), .text("three"), .lineBreak, .text("four\u{A0}five"),

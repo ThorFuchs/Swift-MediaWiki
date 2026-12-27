@@ -245,26 +245,6 @@ struct ArticleParser {
 
     // MARK: Tables
 
-    /// Rows of this table only, not of tables inside its cells.
-    private func rows(of table: HTMLElement) throws -> [HTMLElement] {
-        var rows: [HTMLElement] = []
-        for child in try children(table.node).compactMap(\.element) {
-            if child.tagName == "tr" { rows.append(child) }
-            if ["tbody", "thead", "tfoot"].contains(child.tagName) {
-                rows += try children(child.node).compactMap(\.element).filter { $0.tagName == "tr" }
-            }
-        }
-        return rows
-    }
-
-    private func cells(of row: HTMLElement) throws -> [HTMLElement] {
-        try children(row.node).compactMap(\.element).filter { $0.tagName == "td" || $0.tagName == "th" }
-    }
-
-    private func caption(of table: HTMLElement) throws -> HTMLElement? {
-        try children(table.node).lazy.compactMap(\.element).first { $0.tagName == "caption" }
-    }
-
     private mutating func table(_ element: HTMLElement) throws -> Table? {
         let grid = try element.tableGrid(maximumSlots: limits.maximumTableCells)
         var cells: [Table.Cell] = []
@@ -277,30 +257,38 @@ struct ArticleParser {
         return Table(caption: title, rowCount: grid.rowCount, columnCount: grid.columnCount, cells: cells)
     }
 
-    private mutating func infobox(_ table: HTMLElement) throws -> Infobox {
-        var box = Infobox(title: try caption(of: table).map { try inlines(children($0.node)).tidy } ?? [], rows: [])
-        for row in try rows(of: table) where !(try isSkipped(row)) {
-            let cells = try cells(of: row).filter { !(try isSkipped($0)) }
-            guard let first = cells.first else { continue }
+    private mutating func infobox(_ element: HTMLElement) throws -> Infobox {
+        let grid = try element.tableGrid(maximumSlots: limits.maximumTableCells)
+        let caption = try grid.caption.map { try inlines(children($0.node)).tidy } ?? []
+        var box = Infobox(title: caption, rows: [], grid: Table(
+            caption: caption, rowCount: grid.rowCount, columnCount: grid.columnCount, cells: []))
+        var cells: [(cell: Table.Cell, isBold: Bool)] = []
+        for cell in grid.cells {
+            if try cell.element.parent.map({ try isSkipped($0) }) ?? false { continue }
+            if try isSkipped(cell.element) { continue }
+            cells.append((Table.Cell(row: cell.row, column: cell.column, rowSpan: cell.rowSpan, columnSpan: cell.columnSpan,
+                                     isHeader: cell.isHeader, blocks: try blocks(children(cell.element.node))),
+                          try styles(cell.element)["font-weight"] == "bold"))
+        }
+        box.grid.cells = cells.map(\.cell)
+        for (row, cells) in Dictionary(grouping: cells, by: \.cell.row).sorted(by: { $0.key < $1.key }) {
+            let content = cells[0].cell.blocks
             if cells.count == 1 {
-                let content = try blocks(children(first.node))
                 guard !content.isEmpty else { continue }
-                let isHeading = try first.tagName == "th"
-                    || (first.attribute("style") ?? "").replacing(" ", with: "").contains("font-weight:bold")
-                if isHeading, content.media.isEmpty {
+                if cells[0].cell.isHeader || cells[0].isBold, content.media.isEmpty {
                     let line = content.asLine
                     if box.title.isEmpty, box.rows.isEmpty { box.title = line } else { box.rows.append(.heading(line)) }
                 } else {
                     box.rows += Self.fields(content) ?? [.content(content)]
                 }
             } else {
-                var label = try blocks(children(first.node)).asLine
+                var label = content.asLine
                 label.dropTrailingColon()
-                var value: [Block] = []
-                for cell in cells.dropFirst() { value += try blocks(children(cell.node)) }
+                let value = cells.dropFirst().flatMap(\.cell.blocks)
                 if label.isEmpty, value.isEmpty { continue }
                 box.rows.append(label.isEmpty ? .content(value) : .field(label: label, value: value))
             }
+            while box.gridRows.count < box.rows.count { box.gridRows.append(row) }
         }
         return box
     }

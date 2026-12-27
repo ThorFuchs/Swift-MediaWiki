@@ -230,10 +230,18 @@ public struct Infobox: Sendable, Equatable, Codable {
     }
     public var title: [Inline]
     public var rows: [Row]
+    /// The same infobox as a table, with the column and the spans of every cell. Says which line stands below which picture.
+    /// The title is in it too, unless it is the caption of the table.
+    public var grid: Table
+    /// For each of ``rows`` the row of ``grid`` that it comes from. Several can come from the same one,
+    /// if it holds a table of its own.
+    public var gridRows: [Int]
 
-    public init(title: [Inline], rows: [Row]) {
+    public init(title: [Inline], rows: [Row], grid: Table = Table(rowCount: 0, columnCount: 0, cells: []), gridRows: [Int] = []) {
         self.title = title
         self.rows = rows
+        self.grid = grid
+        self.gridRows = gridRows
     }
 }
 
