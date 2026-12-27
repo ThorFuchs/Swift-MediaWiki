@@ -24,6 +24,11 @@ struct ArticleParser {
             var parser = ArticleParser(limits: limits, ownPage: source.key)
             var article = try parser.article(body)
             article.isDisambiguation = try !document.select("meta[property=mw:PageProp/disambiguation]").isEmpty
+            article.categories = try categories(document)
+            if let link = try document.select("#coordinates a[href*=geohack]").first {
+                article.coordinates = try link.attribute("href").flatMap(Coordinates.init(geoHack:))
+                if article.coordinates == nil { article.omitted["coordinates", default: 0] += 1 }
+            }
             return article
         } catch let error as ArticleError {
             throw error
@@ -69,7 +74,20 @@ struct ArticleParser {
             }
         }
         for (index, section) in sections.enumerated() { add(section.heading.media + section.blocks.media, index) }
-        return Article(isDisambiguation: false, sections: sections, infoboxes: infoboxes, references: references, media: uses, omitted: omitted)
+        return Article(isDisambiguation: false, sections: sections, infoboxes: infoboxes, references: references, media: uses,
+                       categories: [], coordinates: nil, omitted: omitted)
+    }
+
+    /// Links in the page that show nothing. What follows `#` is only the key for sorting.
+    private static func categories(_ document: HTMLDocument) throws -> [String] {
+        var titles: [String] = [], seen: Set<String> = []
+        for link in try document.select("link[rel=mw:PageProp/Category]") {
+            guard let href = try link.attribute("href"), href.hasPrefix("./") else { continue }
+            let path = String(href.dropFirst(2).prefix { $0 != "#" })
+            let title = (path.removingPercentEncoding ?? path).replacing("_", with: " ")
+            if !title.isEmpty, seen.insert(title).inserted { titles.append(title) }
+        }
+        return titles
     }
 
     // MARK: Sections

@@ -141,6 +141,18 @@ enum Sample: String, CaseIterable, Sendable {
         #expect(merged > 0)
     }
 
+    @Test(arguments: [(Sample.eiffelturm, 28, "Kategorie:Turm in Paris"), (.einstein, 60, "Kategorie:Wikipedia:Lesenswert"),
+                      (.pythagoras, 4, "Kategorie:Satz (Ebene Geometrie)"), (.jupiter, 31, "Category:Good articles")])
+    func categories(_ sample: Sample, count: Int, one: String) throws {
+        let categories = try sample.article().categories
+        #expect(categories.count == count && categories.contains(one))
+    }
+
+    @Test func onlyTheTowerHasAPlace() throws {
+        #expect(try Sample.eiffelturm.article().coordinates == Coordinates(latitude: 48.858222, longitude: 2.2945, globe: "earth"))
+        for sample in [Sample.einstein, .pythagoras, .jupiter] { #expect(try sample.article().coordinates == nil) }
+    }
+
     /// The timeline of the Eiffel Tower's height is drawn by the wiki. It is named instead of vanishing.
     @Test func whatIsLeftOutIsNamed() throws {
         #expect(try Sample.eiffelturm.article().omitted == ["timeline": 1])
