@@ -41,6 +41,13 @@ extension Block {
     }
 }
 
+extension Section {
+    /// Readable text of the section itself, without its heading. The text that a ``Passage`` is taken from.
+    ///
+    /// Formulas appear as their source and reference marks not at all. Protected spaces stay as they are.
+    public var plainText: String { blocks.plainText }
+}
+
 extension Infobox {
     public var plainText: String {
         ([title.plainText] + rows.map { row in

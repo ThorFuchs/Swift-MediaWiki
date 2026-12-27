@@ -52,6 +52,19 @@ article.references(in: part)
 article.linkedPages(in: part)
 ```
 
+A quote that can be found again, also in another version:
+
+```swift
+let place = article.locations(of: "Der Eiffelturm")[0]
+let quote = article.passage(at: place, source: page.source)!   // Codable, with revision, licence and quote.url
+
+switch article.find(quote) {
+case .found(let place): article.sections[place.section].plainText[place.range]
+case .several(let places): places.count
+case .missing: break
+}
+```
+
 Older versions of the same page:
 
 ```swift
@@ -70,6 +83,7 @@ Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia(
 - **Coordinates** are those of the subject, read from the link to GeoHack that the article marks as its own, on earth or another body. Tried with real articles in German only. A wiki that marks them differently gives `nil`.
 - **Formulas** carry the TeX of their authors. `\begin{align}` may stand in a line of text, but many renderers want display mode for it.
 - **`plainText`** is meant for search. Superscripts lose their position there, so 10¹⁵ reads 1015.
+- **Quotes** are looked for by their exact words, where any run of space counts as one. If the words are there more than once, the text around them decides, then the section. Similar words are never offered. Headings and infoboxes are not searched.
 - **HTML versions** 2.x are read. Another version is a clear error, and the original can still be kept.
 - **Waiting.** Requests go out one after the other. If the wiki asks to wait, the client does so for up to a minute, then it fails with the time that was asked for.
 - **History.** Names and comments of editors are not read into `Revision`. The kept original of an older version still holds them. `source.historyURL` leads to the authors. An older version names the licence that the wiki gives today.

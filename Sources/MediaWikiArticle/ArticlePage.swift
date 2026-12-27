@@ -36,7 +36,7 @@ public struct Wiki: Sendable, Hashable, Codable {
 }
 
 /// Where an article comes from: one fixed revision.
-public struct ArticleSource: Sendable, Equatable, Codable {
+public struct ArticleSource: Sendable, Hashable, Codable {
     public var wiki: Wiki
     public var title: String
     /// The title as it stands in addresses.
