@@ -57,6 +57,60 @@ private func sample(_ name: String) throws -> Data {
         #expect(recorded.requests.isEmpty)
     }
 
+    @Test func textSearchShowsWhereTheWordsAre() async throws {
+        let recorded = Recorded { _, _ in WikiResponse(status: 200, body: Data(#"""
+            {"pages":[{"id":1,"key":"A_b","title":"A b","excerpt":"the <span class=\"searchmatch\">iron</span> &amp; steel",
+            "matched_title":null,"description":null,"thumbnail":null}]}
+            """#.utf8)) }
+        let client = recorded.client()
+        #expect(try await client.searchText("iron", limit: 500).map(\.excerpt) == ["the iron & steel"])
+        #expect(try await client.search("iron").map(\.excerpt) == [nil])
+        #expect(recorded.requests[0].url.absoluteString == "https://de.wikipedia.org/w/rest.php/v1/search/page?limit=100&q=iron")
+    }
+
+    @Test func historyReadsARecordedAnswer() async throws {
+        let body = try sample("revisions")
+        let recorded = Recorded { _, _ in WikiResponse(status: 200, body: body) }
+        let client = recorded.client()
+        let list = try await client.revisions(pageID: 1300, limit: 3)
+        #expect(list.title == "Eisenoxid" && list.pageID == 1300)
+        #expect(list.revisions.map(\.id) == [270_346_460, 263_042_393, 222_947_173])
+        #expect(list.revisions[1] == Revision(id: 263_042_393, parentID: 222_947_173, savedAt: "2026-01-05T04:13:07Z",
+                                              byteCount: 350, isMinor: false))
+        #expect(list.revisions[2].isMinor)
+        _ = try await client.revisions(pageID: 1300, continuing: list.continuation)
+        let queries = recorded.requests.map { $0.url.query ?? "" }
+        #expect(!queries[0].contains("rvcontinue") && queries[0].contains("pageids=1300") && queries[0].contains("rvlimit=3"))
+        #expect(queries[1].contains("rvcontinue=20220517094201%7C222947166"))
+        // An answer about another page is not taken for this one.
+        await #expect(throws: WikiError.unexpectedResponse) { try await client.revisions(pageID: 7) }
+    }
+
+    @Test func theFirstRevisionAndMissingPages() async throws {
+        let first = Recorded { _, _ in WikiResponse(status: 200, body: Data(#"""
+            {"query":{"pages":[{"pageid":7,"title":"A","revisions":[{"revid":9,"parentid":0,"timestamp":"t","minor":false}]}]}}
+            """#.utf8)) }
+        let list = try await first.client().revisions(pageID: 7)
+        #expect(list.revisions[0].parentID == nil && list.revisions[0].byteCount == nil && list.continuation == nil)
+        let missing = Recorded { _, _ in WikiResponse(status: 200, body: Data(#"{"query":{"pages":[{"pageid":7,"missing":true}]}}"#.utf8)) }
+        await #expect(throws: WikiError.notFound) { try await missing.client().revisions(pageID: 7) }
+        await #expect(throws: WikiError.notFound) { try await missing.client().revisions(pageID: 0) }
+        #expect(missing.requests.count == 1)
+    }
+
+    @Test func aRevisionMustBelongToThePage() async throws {
+        let recorded = Recorded { _, _ in WikiResponse(status: 200, body: Data(#"""
+            {"id":21,"timestamp":"2026-01-05T04:13:07Z","content_model":"wikitext","page":{"id":7,"key":"A","title":"A"},
+            "license":{"url":"//example.org/l","title":"L"},"html":"<p>x</p>"}
+            """#.utf8)) }
+        let client = recorded.client()
+        let page = try await client.page(revision: 21, pageID: 7)
+        #expect(page.source.revisionID == 21 && page.source.pageID == 7 && page.source.licenseURL?.host == "example.org")
+        #expect(recorded.requests[0].url.absoluteString == "https://de.wikipedia.org/w/rest.php/v1/revision/21/with_html")
+        await #expect(throws: WikiError.unexpectedResponse) { try await client.page(revision: 21, pageID: 8) }
+        await #expect(throws: WikiError.unexpectedResponse) { try await client.page(revision: 22, pageID: 7) }
+    }
+
     @Test func fileInfoReadsARecordedAnswer() async throws {
         let body = try sample("files")
         let recorded = Recorded { _, _ in WikiResponse(status: 200, body: body) }

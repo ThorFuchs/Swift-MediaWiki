@@ -17,7 +17,7 @@ let package = Package(
         .target(name: "MediaWikiClient", dependencies: ["MediaWikiArticle"]),
         .testTarget(name: "MediaWikiArticleTests", dependencies: ["MediaWikiArticle"], resources: [.copy("Articles")]),
         .testTarget(name: "MediaWikiClientTests", dependencies: ["MediaWikiClient"],
-                    resources: [.copy("search.json"), .copy("files.json")]),
+                    resources: [.copy("search.json"), .copy("files.json"), .copy("revisions.json")]),
     ],
     swiftLanguageModes: [.v6]
 )

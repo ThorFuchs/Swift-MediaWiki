@@ -46,8 +46,24 @@ public protocol WikiTransport: Sendable {
 /// Loads over `URLSession` without cache, cookies or credentials.
 public struct URLSessionTransport: WikiTransport {
     private let timeout: TimeInterval
+    private let totalTimeout: TimeInterval
+    private let protocolClasses: [URLProtocol.Type]?
 
-    public init(timeout: TimeInterval = 30) { self.timeout = timeout }
+    /// - Parameters:
+    ///   - timeout: Seconds without any data before a request fails.
+    ///   - totalTimeout: Seconds for a whole answer, however steadily it comes. The next request waits for this one,
+    ///     so an answer that never ends must not hold up the others.
+    ///
+    /// Both fail with `URLError.timedOut`.
+    public init(timeout: TimeInterval = 30, totalTimeout: TimeInterval = 300) {
+        self.init(timeout: timeout, totalTimeout: totalTimeout, protocolClasses: nil)
+    }
+
+    init(timeout: TimeInterval, totalTimeout: TimeInterval, protocolClasses: [URLProtocol.Type]?) {
+        self.timeout = timeout
+        self.totalTimeout = totalTimeout
+        self.protocolClasses = protocolClasses
+    }
 
     public func load(_ request: WikiRequest) async throws -> WikiResponse {
         guard request.allows(request.url) else { throw WikiError.addressNotAllowed }
@@ -59,9 +75,16 @@ public struct URLSessionTransport: WikiTransport {
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = timeout
+        if let protocolClasses { configuration.protocolClasses = protocolClasses }
         let loader = Loader(request: request)
         let session = URLSession(configuration: configuration, delegate: loader, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
+        let totalTimeout = totalTimeout
+        let clock = Task {
+            try await Task.sleep(for: .seconds(totalTimeout))
+            loader.stop(URLError(.timedOut))
+        }
+        defer { clock.cancel() }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { loader.start(session.dataTask(with: urlRequest), $0) }
         } onCancel: {

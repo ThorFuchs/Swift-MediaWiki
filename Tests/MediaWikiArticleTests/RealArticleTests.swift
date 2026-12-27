@@ -26,6 +26,33 @@ enum Sample: String, CaseIterable, Sendable {
         #expect(page.source.permanentURL?.absoluteString == "https://de.wikipedia.org/w/index.php?oldid=273119029")
     }
 
+    @Test func anOlderRevisionReadsLikeTheCurrentPage() throws {
+        let url = try #require(Bundle.module.url(forResource: "Articles/de_Eisenoxid_263042393", withExtension: "json"))
+        let page = try ArticlePage(response: Data(contentsOf: url), wiki: .wikipedia("de")!)
+        #expect(page.source.title == "Eisenoxid" && page.source.key == "Eisenoxid")
+        #expect(page.source.pageID == 1300 && page.source.revisionID == 263_042_393)
+        #expect(page.source.revisedAt == "2026-01-05T04:13:07Z")
+        #expect(page.source.licenseTitle == "Creative Commons Attribution-Share Alike 4.0")
+        #expect(page.source.historyURL?.absoluteString == "https://de.wikipedia.org/w/index.php?curid=1300&action=history")
+        #expect(try page.article().plainText.contains("Eisen"))
+    }
+
+    /// Main sections with what is below them cover the article without gaps, and cite what is there.
+    @Test(arguments: Sample.allCases) func sectionsFormATree(_ sample: Sample) throws {
+        let article = try sample.article()
+        let main = article.sections.indices.filter { article.parentSection(of: $0) == nil }
+        #expect(main.flatMap { Array(article.sectionRange(at: $0)) } == Array(article.sections.indices))
+        for index in article.sections.indices {
+            guard let parent = article.parentSection(of: index) else { continue }
+            #expect(article.sectionRange(at: parent).contains(index))
+            #expect(article.sections[parent].level < article.sections[index].level)
+        }
+        let all = article.sections.indices
+        #expect(article.references(in: all).count == article.referenceIDs(in: all).count)
+        #expect(Set(article.referenceIDs(in: all)).isSubset(of: Set(article.references.map(\.id))))
+        #expect(article.linkedPages(in: 0..<1).count > 5)
+    }
+
     @Test(arguments: [(Sample.eiffelturm, 66, 217), (.einstein, 77, 225), (.pythagoras, 35, 64), (.jupiter, 34, 275)])
     func outlineAndReferences(_ sample: Sample, sections: Int, references: Int) throws {
         let article = try sample.article()

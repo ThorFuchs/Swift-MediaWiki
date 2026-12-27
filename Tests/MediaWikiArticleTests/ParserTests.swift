@@ -28,6 +28,28 @@ private func lead(_ body: String) throws -> [Block] {
         #expect(article.sections.map(\.blocks.plainText) == ["Lead", "a", "b"])
     }
 
+    @Test func aSectionKnowsWhatBelongsToIt() throws {
+        func mark(_ id: String) -> String { "<sup typeof='mw:Extension/ref'><a href='./Own_page#\(id)'>[1]</a></sup>" }
+        let article = try parse("""
+            <section><table class="infobox"><tr><th>Label</th><td><a href="./Box">b</a>\(mark("box"))</td></tr></table>\
+            <p>Lead <a href="./Own_page#A">down</a></p></section>\
+            <section><h2 id="A">A</h2><p><a href="./One">1</a>\(mark("cite_note-1"))</p>\
+            <section><h3 id="B">B</h3><ul><li><b><a href="./Two:_x#y">2</a></b> <a href="./One">1</a>\(mark("cite_note-2"))\
+            \(mark("cite_note-1"))</li></ul><section><h4 id="C">C</h4></section></section></section>\
+            <section><h2 id="D">D</h2><ol class="references"><li id="cite_note-1">First</li></ol></section>
+            """)
+        #expect(article.sections.map(\.title) == ["", "A", "B", "C", "D"])
+        #expect((0..<5).map(article.sectionRange(at:)) == [0..<1, 1..<4, 2..<4, 3..<4, 4..<5])
+        #expect((0..<5).map(article.parentSection(of:)) == [nil, nil, 1, 2, nil])
+        #expect(article.sectionIndex(anchor: "C") == 3 && article.sectionIndex(anchor: "") == nil)
+        #expect(article.linkedPages(in: 0..<1) == ["Box"])
+        #expect(article.linkedPages(in: 1..<4) == ["One", "Two: x"])
+        #expect(article.referenceIDs(in: 0..<1) == ["box"])
+        #expect(article.referenceIDs(in: 1..<4) == ["cite_note-1", "cite_note-2"])
+        // The second mark leads nowhere, so it has an identifier but no reference.
+        #expect(article.references(in: 2..<3).map(\.content.plainText) == ["First"])
+    }
+
     @Test func spaceIsCollapsedAsInABrowser() throws {
         #expect(try lead("<p> One\n <b> two </b> three <br/> four\u{A0}five </p>") == [.paragraph([
             .text("One "), .strong([.text("two ")]), .text("three"), .lineBreak, .text("four\u{A0}five"),

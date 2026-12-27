@@ -7,7 +7,7 @@ Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fix
 | Product | What it does | Needs the network |
 | --- | --- | --- |
 | `MediaWikiArticle` | The model of an article and the parser | No |
-| `MediaWikiClient` | Search, loading, author and licence of files | Yes, only when you call it |
+| `MediaWikiClient` | Search in titles and texts, loading, history, author and licence of files | Yes, only when you call it |
 
 Storing, showing and asking the person before anything goes out are up to the app.
 
@@ -35,6 +35,22 @@ article.infoboxes.first?.rows
 let files = try await client.fileInfo(article.media.map(\.media.fileTitle), width: 1280)
 ```
 
+One section with everything below it, the references it cites and the pages it links to:
+
+```swift
+let part = article.sectionRange(at: 3)
+article.sections[part].map(\.blocks.plainText)
+article.references(in: part)
+article.linkedPages(in: part)
+```
+
+Older versions of the same page:
+
+```swift
+let history = try await client.revisions(pageID: page.source.pageID)
+let older = try await client.page(revision: history.revisions[1].id, pageID: history.pageID)
+```
+
 Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia("de")!).article()`.
 
 ## What to know
@@ -46,6 +62,8 @@ Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia(
 - **`plainText`** is meant for search. Superscripts lose their position there, so 10¹⁵ reads 1015.
 - **HTML versions** 2.x are read. Another version is a clear error, and the original can still be kept.
 - **Waiting.** Requests go out one after the other. If the wiki asks to wait, the client does so for up to a minute, then it fails with the time that was asked for.
+- **History.** Names and comments of editors are not read into `Revision`. The kept original of an older version still holds them. `source.historyURL` leads to the authors. An older version names the licence that the wiki gives today.
+- **Answers without end.** `URLSessionTransport` gives up after five minutes in total, so that one answer can't hold up the others.
 - **Hosts.** Requests and redirects only go to the wiki and to `upload.wikimedia.org` and `thumb.wikimedia.org`, always over https.
 
 Only Wikipedia in German and English has been tried. Other wikis need the REST API of MediaWiki under `/w/rest.php`.
@@ -56,6 +74,6 @@ Only Wikipedia in German and English has been tried. Other wikis need the REST A
 
 ## Licence
 
-The code is under [Apache 2.0](LICENSE). The articles in the tests are under CC BY-SA 4.0. The loader follows ideas from the Research Explorer in [Swift-MCP-Examples](https://github.com/ThorFuchs/Swift-MCP-Examples). HTML is read with [Swift-HTML](https://github.com/ThorFuchs/Swift-HTML).
+The code is under [Apache 2.0](LICENSE). The articles in the tests are under CC BY-SA 4.0. The loader, the history and the reading of single sections follow the Research Explorer in [Swift-MCP-Examples](https://github.com/ThorFuchs/Swift-MCP-Examples). HTML is read with [Swift-HTML](https://github.com/ThorFuchs/Swift-HTML).
 
 This package is not made or endorsed by the Wikimedia Foundation.

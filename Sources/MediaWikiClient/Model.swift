@@ -30,6 +30,31 @@ public struct SearchResult: Sendable, Equatable {
     /// Set when the search word led here through a redirect.
     public var matchedTitle: String?
     public var thumbnailURL: URL?
+    /// Text around the words that were found, without marks. Only ``MediaWikiClient/searchText(_:limit:)`` sets it.
+    public var excerpt: String?
+}
+
+/// One saved version of a page. Names and comments of editors are not read.
+public struct Revision: Sendable, Equatable {
+    public var id: Int
+    /// The version it was made from. Nil for the first one.
+    public var parentID: Int?
+    /// When it was saved, as the wiki gives it (ISO 8601).
+    public var savedAt: String
+    /// Size of the source text in bytes. Nil if the wiki doesn't say.
+    public var byteCount: Int?
+    /// Its author marked it as a small change.
+    public var isMinor: Bool
+}
+
+/// A part of the history of a page, newest first.
+public struct RevisionList: Sendable, Equatable {
+    public var pageID: Int
+    /// The title the page has now.
+    public var title: String
+    public var revisions: [Revision]
+    /// Pass this to ``MediaWikiClient/revisions(pageID:limit:continuing:)`` for older ones. Nil at the end.
+    public var continuation: String?
 }
 
 /// Size, author and licence of a file. What the wiki doesn't say is nil.
