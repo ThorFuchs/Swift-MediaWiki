@@ -23,6 +23,18 @@ public struct Article: Sendable, Equatable, Codable {
     /// What the parser met and could not represent, by element name. Empty means nothing was left out
     /// except navigation, hidden helpers and maintenance marks.
     public var omitted: [String: Int]
+
+    public init(isDisambiguation: Bool = false, sections: [Section], infoboxes: [Infobox] = [], references: [Reference] = [],
+                media: [MediaUse] = [], categories: [String] = [], coordinates: Coordinates? = nil, omitted: [String: Int] = [:]) {
+        self.isDisambiguation = isDisambiguation
+        self.sections = sections
+        self.infoboxes = infoboxes
+        self.references = references
+        self.media = media
+        self.categories = categories
+        self.coordinates = coordinates
+        self.omitted = omitted
+    }
 }
 
 /// A position in decimal degrees. South and west are negative.
@@ -31,6 +43,12 @@ public struct Coordinates: Sendable, Hashable, Codable {
     public var longitude: Double
     /// The celestial body in lower case, as the article names it: `earth` unless it says otherwise, such as `moon`.
     public var globe: String
+
+    public init(latitude: Double, longitude: Double, globe: String = "earth") {
+        self.latitude = latitude
+        self.longitude = longitude
+        self.globe = globe
+    }
 }
 
 /// A section. Sections are a flat list; ``level`` gives the outline.
@@ -43,6 +61,14 @@ public struct Section: Sendable, Equatable, Codable {
     public var blocks: [Block]
 
     public var title: String { heading.plainText }
+
+    /// Without an anchor, level and heading it is the lead.
+    public init(anchor: String = "", level: Int = 1, heading: [Inline] = [], blocks: [Block]) {
+        self.anchor = anchor
+        self.level = level
+        self.heading = heading
+        self.blocks = blocks
+    }
 }
 
 public indirect enum Block: Sendable, Equatable, Codable {
@@ -64,6 +90,11 @@ public indirect enum Block: Sendable, Equatable, Codable {
 public struct Description: Sendable, Equatable, Codable {
     public var term: [Inline]
     public var details: [[Block]]
+
+    public init(term: [Inline], details: [[Block]]) {
+        self.term = term
+        self.details = details
+    }
 }
 
 public indirect enum Inline: Sendable, Equatable, Codable {
@@ -96,6 +127,12 @@ public struct Formula: Sendable, Hashable, Codable {
     public var source: String
     public var notation: Notation
     public var isDisplay: Bool
+
+    public init(source: String, notation: Notation = .math, isDisplay: Bool = false) {
+        self.source = source
+        self.notation = notation
+        self.isDisplay = isDisplay
+    }
 }
 
 public struct Media: Sendable, Equatable, Codable {
@@ -119,6 +156,19 @@ public struct Media: Sendable, Equatable, Codable {
         guard kind != .audio, kind != .video else { return false }
         return max(displayWidth ?? .max, displayHeight ?? 0) <= 48
     }
+
+    public init(fileTitle: String, kind: Kind = .bitmap, previewURL: URL? = nil, originalWidth: Int? = nil, originalHeight: Int? = nil,
+                displayWidth: Int? = nil, displayHeight: Int? = nil, alternativeText: String = "", caption: [Inline] = []) {
+        self.fileTitle = fileTitle
+        self.kind = kind
+        self.previewURL = previewURL
+        self.originalWidth = originalWidth
+        self.originalHeight = originalHeight
+        self.displayWidth = displayWidth
+        self.displayHeight = displayHeight
+        self.alternativeText = alternativeText
+        self.caption = caption
+    }
 }
 
 /// A file and the first place where the article uses it.
@@ -126,6 +176,11 @@ public struct MediaUse: Sendable, Equatable, Codable {
     public var media: Media
     /// Index into ``Article/sections``.
     public var section: Int
+
+    public init(media: Media, section: Int) {
+        self.media = media
+        self.section = section
+    }
 }
 
 public struct Reference: Sendable, Equatable, Codable {
@@ -133,6 +188,12 @@ public struct Reference: Sendable, Equatable, Codable {
     /// The number or letter the article shows.
     public var label: String
     public var content: [Inline]
+
+    public init(id: String, label: String, content: [Inline]) {
+        self.id = id
+        self.label = label
+        self.content = content
+    }
 }
 
 public struct Infobox: Sendable, Equatable, Codable {
@@ -143,6 +204,11 @@ public struct Infobox: Sendable, Equatable, Codable {
     }
     public var title: [Inline]
     public var rows: [Row]
+
+    public init(title: [Inline], rows: [Row]) {
+        self.title = title
+        self.rows = rows
+    }
 }
 
 /// A table whose merged cells are resolved to positions in a grid.
@@ -151,9 +217,25 @@ public struct Table: Sendable, Equatable, Codable {
         public var row, column, rowSpan, columnSpan: Int
         public var isHeader: Bool
         public var blocks: [Block]
+
+        public init(row: Int, column: Int, rowSpan: Int = 1, columnSpan: Int = 1, isHeader: Bool = false, blocks: [Block]) {
+            self.row = row
+            self.column = column
+            self.rowSpan = rowSpan
+            self.columnSpan = columnSpan
+            self.isHeader = isHeader
+            self.blocks = blocks
+        }
     }
     public var caption: [Inline]
     public var rowCount, columnCount: Int
     /// By row, then column. Each cell once, at its upper left position.
     public var cells: [Cell]
+
+    public init(caption: [Inline] = [], rowCount: Int, columnCount: Int, cells: [Cell]) {
+        self.caption = caption
+        self.rowCount = rowCount
+        self.columnCount = columnCount
+        self.cells = cells
+    }
 }

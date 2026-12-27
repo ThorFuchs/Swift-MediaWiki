@@ -57,6 +57,18 @@ public struct ArticleSource: Sendable, Hashable, Codable {
     public var historyURL: URL? {
         URL(string: "https://\(wiki.host)/w/index.php?curid=\(pageID)&action=history")
     }
+
+    public init(wiki: Wiki, title: String, key: String, pageID: Int, revisionID: Int, revisedAt: String,
+                licenseTitle: String, licenseURL: URL?) {
+        self.wiki = wiki
+        self.title = title
+        self.key = key
+        self.pageID = pageID
+        self.revisionID = revisionID
+        self.revisedAt = revisedAt
+        self.licenseTitle = licenseTitle
+        self.licenseURL = licenseURL
+    }
 }
 
 /// The response of `/w/rest.php/v1/page/{title}/with_html` or `/w/rest.php/v1/revision/{id}/with_html`,

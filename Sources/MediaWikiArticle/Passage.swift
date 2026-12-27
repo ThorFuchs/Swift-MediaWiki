@@ -48,6 +48,7 @@ public enum PassageMatch: Sendable, Equatable {
 extension Article {
     /// Every place where a section has exactly these words, in reading order.
     /// Spaces, line breaks and protected spaces count as the same, however many there are.
+    /// Soft hyphens are ignored.
     public func locations(of text: String) -> [TextLocation] {
         locations(of: FoldedText(text).trimmed, in: sections.map { FoldedText($0.plainText) })
     }
@@ -106,7 +107,7 @@ extension Article {
             var found: [TextLocation] = [], start = 0
             while start + words.count <= text.characters.count {
                 if text.characters[start] == first, text.characters[start..<start + words.count].elementsEqual(words) {
-                    found.append(TextLocation(section: index, range: text.indices[start]..<text.indices[start + words.count]))
+                    found.append(TextLocation(section: index, range: text.starts[start]..<text.ends[start + words.count - 1]))
                     start += words.count
                 } else { start += 1 }
             }
@@ -115,20 +116,22 @@ extension Article {
     }
 }
 
-/// Text in which every run of space is one plain space, with the way back to the original.
+/// Text in which every run of space is one plain space and soft hyphens are gone, with the way back to the original.
 private struct FoldedText {
     var characters: [Character] = []
-    /// Where each character starts, and the end of the text.
-    var indices: [String.Index] = []
+    var starts: [String.Index] = []
+    var ends: [String.Index] = []
 
     init(_ text: String) {
         for index in text.indices {
             let character = text[index]
+            // Only marks where a word may break.
+            if character == "\u{AD}" { continue }
             if character.isWhitespace, characters.last == " " { continue }
             characters.append(character.isWhitespace ? " " : character)
-            indices.append(index)
+            starts.append(index)
+            ends.append(text.index(after: index))
         }
-        indices.append(text.endIndex)
     }
 
     var trimmed: [Character] {

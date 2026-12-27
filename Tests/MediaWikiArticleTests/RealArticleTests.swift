@@ -80,6 +80,15 @@ enum Sample: String, CaseIterable, Sendable {
         }
     }
 
+    @Test func referencesStandUpright() throws {
+        let references = try Sample.jupiter.article().references
+        #expect(!references.contains { reference in
+            reference.content.contains { if case .emphasis(let inner) = $0 { inner.plainText.count > 200 } else { false } }
+        })
+        // Titles stay italic.
+        #expect(references.filter { $0.content.contains { if case .emphasis = $0 { true } else { false } } }.count > 100)
+    }
+
     @Test func infoboxGerman() throws {
         let article = try Sample.eiffelturm.article()
         let box = try #require(article.infoboxes.first)
