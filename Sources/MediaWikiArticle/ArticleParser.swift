@@ -143,6 +143,11 @@ struct ArticleParser {
                 result.append(.chart(chart))
                 continue
             }
+            if let element = node.element, let map = try mapFrame(element) {
+                flush()
+                result.append(.mapFrame(map))
+                continue
+            }
             guard let element = node.element, try isBlock(element) else {
                 line += try inlines([node])
                 continue
@@ -168,7 +173,7 @@ struct ArticleParser {
                 return []
             }
         }
-        if classes.contains("mw-references-wrap") || classes.contains("references") { return try referenceList(element) }
+        if classes.contains("mw-references-wrap") || tag == "ol" && classes.contains("references") { return try referenceList(element) }
         if !classes.isDisjoint(with: Self.notes) {
             let content = try inlines(children(element.node)).tidy
             return content.isEmpty ? [] : [.note(content)]
@@ -188,6 +193,8 @@ struct ArticleParser {
         case "dl":
             return try descriptions(element)
         case "table":
+            if classes.contains("clade") { return try tree(element) }
+            if let content = try stack(element) { return content }
             return try table(element).map { [.table($0)] } ?? []
         case "blockquote":
             return try quote(element)
@@ -291,7 +298,12 @@ struct ArticleParser {
                     let line = content.asLine
                     if box.title.isEmpty, box.rows.isEmpty { box.title = line } else { box.rows.append(.heading(line)) }
                 } else {
-                    box.rows += Self.fields(content) ?? [.content(content)]
+                    var rows = Self.rows(in: content)
+                    if box.title.isEmpty, box.rows.isEmpty, case .heading(let line)? = rows.first {
+                        box.title = line
+                        rows.removeFirst()
+                    }
+                    box.rows += rows
                 }
             } else {
                 var label = content.asLine
@@ -305,24 +317,90 @@ struct ArticleParser {
         return box
     }
 
-    /// Some infoboxes keep a group of fields in a table of its own inside one cell.
-    private static func fields(_ blocks: [Block]) -> [Infobox.Row]? {
-        var rows: [Infobox.Row] = []
-        for block in blocks {
-            guard case .table(let table) = block, table.columnCount == 2, table.caption.isEmpty else { return nil }
-            for row in 0..<table.rowCount {
-                let cells = table.cells.filter { $0.row == row }
-                guard let first = cells.first else { continue }
-                if cells.count == 1 {
-                    rows.append(first.isHeader ? .heading(first.blocks.asLine) : .content(first.blocks))
-                } else {
-                    var label = first.blocks.asLine
-                    label.dropTrailingColon()
-                    rows.append(.field(label: label, value: cells[1].blocks))
-                }
+    /// What one cell over the whole width holds. Some infoboxes set a heading only in bold and keep a group of fields
+    /// in a table of its own.
+    private static func rows(in blocks: [Block]) -> [Infobox.Row] {
+        var rows: [Infobox.Row] = [], others = blocks[...], content: [Block] = []
+        if let first = blocks.first, let heading = boldLine(first) {
+            rows.append(.heading(heading))
+            others = others.dropFirst()
+        }
+        for block in others {
+            guard case .table(let table) = block, let fields = fields(table) else { content.append(block); continue }
+            if !content.isEmpty { rows.append(.content(content)) }
+            content = []
+            rows += fields
+        }
+        return content.isEmpty ? rows : rows + [.content(content)]
+    }
+
+    /// Nil if the table has a row of headers or a form of its own, and so holds data.
+    private static func fields(_ table: Table) -> [Infobox.Row]? {
+        guard table.columnCount == 2, table.caption.isEmpty, !table.cells.contains(where: { $0.isHeader && $0.column > 0 }) else { return nil }
+        var rows: [Infobox.Row] = [], covered = 0
+        let cells = Dictionary(grouping: table.cells, by: \.row)
+        for row in 0..<table.rowCount where row >= covered {
+            guard let first = cells[row]?.first else { continue }
+            // A label can stand beside several rows.
+            covered = first.column == 0 && first.columnSpan == 1 ? row + max(first.rowSpan, 1) : row + 1
+            let value = (row..<covered).flatMap { cells[$0] ?? [] }.filter { $0.column > 0 }.flatMap(\.blocks)
+            if first.column > 0 {
+                if !value.isEmpty { rows.append(.content(value)) }
+            } else if value.isEmpty {
+                if first.isHeader { rows.append(.heading(first.blocks.asLine)) } else { rows += Self.rows(in: first.blocks) }
+            } else {
+                var label = first.blocks.asLine
+                label.dropTrailingColon()
+                rows.append(label.isEmpty ? .content(value) : .field(label: label, value: value))
             }
         }
         return rows.isEmpty ? nil : rows
+    }
+
+    /// The words of a line that is bold from end to end. Marks of references don't count.
+    private static func boldLine(_ block: Block) -> [Inline]? {
+        guard case .paragraph(let line) = block else { return nil }
+        func isMark(_ item: Inline) -> Bool { if case .reference = item { true } else { false } }
+        let words = line.filter { !isMark($0) }.tidy
+        guard words.count == 1, case .strong(var heading) = words[0], heading.media.isEmpty else { return nil }
+        heading.dropTrailingColon()
+        return heading.isEmpty ? nil : heading + line.filter(isMark)
+    }
+
+    /// The content of a table with a single column, which only puts things below each other. Nil if it holds data.
+    private mutating func stack(_ element: HTMLElement) throws -> [Block]? {
+        guard !(try classes(element).contains("wikitable")) else { return nil }
+        let grid = try element.tableGrid(maximumSlots: limits.maximumTableCells)
+        guard grid.columnCount == 1, grid.caption == nil, !grid.cells.contains(where: \.isHeader) else { return nil }
+        var result: [Block] = []
+        for cell in grid.cells {
+            if try cell.element.parent.map({ try isSkipped($0) }) ?? false { continue }
+            if try isSkipped(cell.element) { continue }
+            let content = try blocks(children(cell.element.node))
+            if content.count == 1, case .paragraph(let line) = content[0], Self.boldLine(content[0]) == nil,
+               try styles(cell.element)["font-weight"] == "bold" {
+                result.append(.paragraph([.strong(line)]))
+            } else { result += content }
+        }
+        return result
+    }
+
+    /// A tree of species, drawn with one table inside another. Each branch is an item with its name first, if it has one.
+    private mutating func tree(_ element: HTMLElement) throws -> [Block] {
+        let grid = try element.tableGrid(maximumSlots: limits.maximumTableCells)
+        var items: [[Block]] = []
+        for leaf in grid.cells where try classes(leaf.element).contains("clade-leaf") {
+            var item: [Block] = []
+            // The name stands above the line to the branch or below it.
+            for name in grid.cells where name.column < leaf.column && leaf.row..<leaf.row + leaf.rowSpan ~= name.row {
+                item += try blocks(children(name.element.node))
+            }
+            item += try blocks(children(leaf.element.node))
+            if !item.isEmpty { items.append(item) }
+        }
+        guard !items.isEmpty else { return [] }
+        let title = try grid.caption.map { try inlines(children($0.node)).tidy } ?? []
+        return (title.isEmpty ? [] : [.paragraph(title)]) + [.list(ordered: false, items: items)]
     }
 
     // MARK: Lines
@@ -370,6 +448,7 @@ struct ArticleParser {
             for block in content {
                 if case .diagram(let diagram) = block { omit(diagram.kind) }
                 if case .chart = block { omit("chart") }
+                if case .mapFrame = block { omit("mapframe") }
             }
             return [.lineBreak] + content.asLine + [.lineBreak]
         default:
@@ -401,6 +480,18 @@ struct ArticleParser {
               let source = try extensionData(element)?.body?.extsrc?.trimmingCharacters(in: .whitespacesAndNewlines), !source.isEmpty
         else { return nil }
         return Diagram(kind: kind, source: source, pictureURL: try element.select("img").first?.attribute("src").flatMap(Self.pictureURL))
+    }
+
+    private func mapFrame(_ element: HTMLElement) throws -> MapFrame? {
+        guard try tokens(element, "typeof").contains("mw:Extension/mapframe") else { return nil }
+        let source = try extensionData(element)?.body?.extsrc?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let picture = try element.select("img").first
+        // The address carries what to draw behind its question mark.
+        let url = try picture?.attribute("src").flatMap { URL(string: $0.hasPrefix("//") ? "https:" + $0 : $0) }.flatMap { $0.scheme == "https" ? $0 : nil }
+        guard url != nil || !source.isEmpty else { return nil }
+        return MapFrame(pictureURL: url, displayWidth: try picture?.attribute("width").flatMap(Int.init),
+                        displayHeight: try picture?.attribute("height").flatMap(Int.init),
+                        wikidataIDs: MapFrame.wikidataIDs(in: source), source: source)
     }
 
     private mutating func formula(_ element: HTMLElement) throws -> [Inline] {
@@ -589,7 +680,7 @@ struct ArticleParser {
     private static let unsupportedExtensions: Set<String> = ["timeline", "graph", "chart", "score", "mapframe", "hiero", "inputbox"]
     private static let skippedClasses: Set<String> = [
         "mw-editsection", "mw-cite-backlink", "mw-empty-elt", "navbox", "navbox-styles", "navileiste", "NavFrame",
-        "metadata", "noprint", "shortdescription", "sisterproject", "sistersitebox", "portal-bar", "authority-control",
+        "metadata", "noprint", "breadcrumb-nav-container", "shortdescription", "sisterproject", "sistersitebox", "portal-bar", "authority-control",
         "normdaten-typ-p", "normdaten-typ-s", "normdaten-typ-k", "normdaten-typ-g", "normdaten-typ-u",
     ]
 

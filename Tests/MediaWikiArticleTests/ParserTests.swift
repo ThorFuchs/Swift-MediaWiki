@@ -154,7 +154,7 @@ private func lead(_ body: String) throws -> [Block] {
         }
         let red = " background: #FF0000; color:inherit;"
         let body = part(31, 0, 38, 59, red, "Kit_body.png"), socks = part(0, 95, 100, 40, " background-color:#FFF", "Kit_socks.svg")
-        func cell(_ kit: String) -> String { "<section><table><tr><td>\(kit)Home</td></tr></table></section>" }
+        func cell(_ kit: String) -> String { "<section><table class='wikitable'><tr><td>\(kit)Home</td></tr></table></section>" }
         let article = try parse(cell(kit(body + part(31, 0, 38, 59, "", "Kit_body.svg") + socks)))
         guard case .table(let table) = article.sections[0].blocks.first, let blocks = table.cells.first?.blocks,
               case .drawing(let drawing) = blocks.first else { Issue.record("no drawing"); return }
@@ -238,6 +238,81 @@ private func lead(_ body: String) throws -> [Block] {
             let article = try parse(page(other))
             #expect(article.sections[0].blocks.count == 1 && article.omitted == ["chart": 1])
         }
+    }
+
+    /// Built like the infoboxes of Einstein in English and of water in German.
+    @Test func infoboxHeadingsInBoldAndLabelsBesideTwoRows() throws {
+        let box = try #require(try parse("""
+            <section><table class="infobox"><tr><th colspan="2">Title</th></tr>\
+            <tr><td colspan="2"><b>Scientific career</b></td></tr><tr><th>Fields</th><td>Physics</td></tr>\
+            <tr><td colspan="2">Not <b>all</b> bold</td></tr>\
+            <tr><td colspan="2"><table><tr><td colspan="2"><b>GHS</b><table><tr><td><i>none</i></td></tr></table><p>&nbsp;</p></td></tr>\
+            <tr><td rowspan="2">H and P</td><td>H: none</td></tr><tr><td>P: none</td></tr></table></td></tr>\
+            <tr><td colspan="2"><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table></td></tr></table></section>
+            """).infoboxes.first)
+        func line(_ text: String) -> Block { .paragraph([.text(text)]) }
+        #expect(box.title.plainText == "Title" && box.gridRows == [1, 2, 3, 4, 4, 4, 5])
+        #expect(box.rows.prefix(6) == [
+            .heading([.text("Scientific career")]), .field(label: [.text("Fields")], value: [line("Physics")]),
+            .content([.paragraph([.text("Not "), .strong([.text("all")]), .text(" bold")])]),
+            .heading([.text("GHS")]), .content([.paragraph([.emphasis([.text("none")])])]),
+            .field(label: [.text("H and P")], value: [line("H: none"), line("P: none")]),
+        ])
+        // A table with a row of headers holds data and stays one.
+        guard case .content(let blocks) = box.rows.last, case .table = blocks.first else { Issue.record("no table"); return }
+    }
+
+    @Test func tablesThatOnlyArrangeAreTakenApart() throws {
+        let inner = "<table class='wikitable'><tr><td>1</td></tr></table>"
+        let blocks = try lead("<table><tr><td style='font-weight: bold'>Moons</td></tr><tr><td>\(inner)</td></tr></table>")
+        #expect(blocks.count == 2 && blocks[0] == .paragraph([.strong([.text("Moons")])]))
+        guard case .table(let table) = blocks.last else { Issue.record("no table"); return }
+        #expect(table.cells.map(\.blocks.plainText) == ["1"])
+        for kept in ["<caption>C</caption><tr><td>1</td></tr>", "<tr><th>H</th></tr><tr><td>1</td></tr>", "<tr><td>1</td><td>2</td></tr>"] {
+            guard case .table = try lead("<table>\(kept)</table>").first else { Issue.record("taken apart: \(kept)"); continue }
+        }
+    }
+
+    /// Built like the tree in the article on the red fox in English.
+    @Test func treesAreLists() throws {
+        func branch(_ name: String, _ leaf: String, below: String = "") -> String {
+            "<tr><td class='clade-label'>\(name)</td><td rowspan='2' class='clade-leaf'>\(leaf)</td></tr><tr><td class='clade-slabel'>\(below)</td></tr>"
+        }
+        let inner = "<div><table class='clade'>\(branch("", "<p>Fennec</p>"))\(branch("", "<p>Red fox</p>", below: "2 Ma"))</table></div>"
+        #expect(try lead("<table class='clade'><caption><b>Foxes</b></caption>\(branch("<i>Vulpes</i>", inner))</table>") == [
+            .paragraph([.strong([.text("Foxes")])]),
+            .list(ordered: false, items: [[
+                .paragraph([.emphasis([.text("Vulpes")])]),
+                .list(ordered: false, items: [[.paragraph([.text("Fennec")])], [.paragraph([.text("2 Ma")]), .paragraph([.text("Red fox")])]]),
+            ]]),
+        ])
+    }
+
+    /// Built like the map in the infobox of Berlin in English.
+    @Test func mapsFromTheMapServer() throws {
+        func page(_ revision: Int) -> String {
+            let source = #"[\n{\"type\":\"ExternalData\",\"service\":\"geoshape\",\"ids\":\"Q64\"},\n{\"service\":\"geoline\",\"ids\":\"Q64, Q1055\"},{\"ids\":[\"Q2\",\"x\"]},{\"type\":\"Feature\"}]"#
+            return """
+            <section><p>Text</p><a class="mw-kartographer-map" typeof="mw:Extension/mapframe" data-mw='{"name":"mapframe","body":{"extsrc":"\(source)"}}'>\
+            <img src="https://maps.wikimedia.org/img/osm-intl,a,a,a,250x200.png?lang=en&amp;revid=\(revision)" width="250" height="200"/></a>\
+            <div class="infobox-caption">Interactive map</div></section>
+            """
+        }
+        let article = try parse(page(1)), later = try parse(page(2))
+        guard article.sections[0].blocks.count == 3, case .mapFrame(let map) = article.sections[0].blocks[1] else { Issue.record("no map"); return }
+        #expect(map.pictureURL?.absoluteString == "https://maps.wikimedia.org/img/osm-intl,a,a,a,250x200.png?lang=en&revid=1")
+        #expect(map.displayWidth == 250 && map.displayHeight == 200 && map.wikidataIDs == ["Q64", "Q1055", "Q2"] && map.source.hasPrefix("[\n{"))
+        #expect(article.omitted.isEmpty && article.media.isEmpty && article.changes(to: later).isEmpty)
+        #expect(MapFrame.wikidataIDs(in: #"{"ids":"Q5"}"#) == ["Q5"] && MapFrame.wikidataIDs(in: "no JSON").isEmpty)
+    }
+
+    /// Built like the notes below a table and the links below a chart in the article on Apple in German.
+    @Test func notesOfATemplateAreKeptAndLinksToToolsAreNot() throws {
+        let article = try parse("""
+            <section><div class="fussnoten-inhalt references"><p>Years begin in autumn.</p></div>\
+            <ul class="breadcrumb-nav-container"><li>Definition</li></ul><ol class="references"><li id="cite_note-1">Book</li></ol></section>
+            """)
+        #expect(article.sections[0].blocks == [.paragraph([.text("Years begin in autumn.")]), .references(["cite_note-1"])])
     }
 
     @Test func colorsAreReadAsNumbers() {

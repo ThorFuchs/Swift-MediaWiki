@@ -135,6 +135,20 @@ enum Sample: String, CaseIterable, Sendable {
         }
     }
 
+    /// "Weitere Daten" sits in a table that sits in another one, with a heading that is only bold.
+    @Test func infoboxWithTablesInside() throws {
+        let rows = try #require(try Sample.eiffelturm.article().infoboxes.first).rows
+        let start = try #require(rows.firstIndex(of: .heading([.text("Weitere Daten")])))
+        let texts = rows[start...].prefix(5).map { row in
+            switch row {
+            case .heading(let line): "# " + line.plainText
+            case .field(let label, let value): label.plainText + ": " + value.plainText
+            case .content(let blocks): blocks.plainText
+            }
+        }
+        #expect(texts == ["# Weitere Daten", "benannt nach: Gustave Eiffel", "Eröffnung: 31. März 1889", "# Restaurant Zweite Etage", "Name: Le Jules Verne"])
+    }
+
     @Test func infoboxEnglish() throws {
         let box = try #require(try Sample.jupiter.article().infoboxes.first)
         #expect(box.title.plainText == "Jupiter")

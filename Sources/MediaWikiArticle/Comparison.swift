@@ -201,7 +201,7 @@ extension [Block] {
             case .list(_, let items): items.flatMap(\.textLines)
             case .descriptions(let entries): entries.flatMap { [$0.term.plainText] + $0.details.flatMap(\.textLines) }
             case .quote(let blocks): blocks.textLines
-            case .table, .media, .drawing, .diagram, .chart, .gallery, .references: []
+            case .table, .media, .drawing, .diagram, .chart, .mapFrame, .gallery, .references: []
             }
         }.filter { !$0.isEmpty }
     }
@@ -213,17 +213,19 @@ extension [Block] {
             case .list(_, let items): items.flatMap(\.tables)
             case .descriptions(let entries): entries.flatMap { $0.details.flatMap(\.tables) }
             case .quote(let blocks): blocks.tables
-            case .paragraph, .note, .preformatted, .media, .drawing, .diagram, .chart, .gallery, .references: []
+            case .paragraph, .note, .preformatted, .media, .drawing, .diagram, .chart, .mapFrame, .gallery, .references: []
             }
         }
     }
 
-    /// Diagrams with nothing but the text they are drawn from, and charts.
+    /// Diagrams with nothing but the text they are drawn from, charts and maps.
     fileprivate var diagrams: [Block] {
         flatMap { block -> [Block] in
             switch block {
             case .diagram(let diagram): [.diagram(Diagram(kind: diagram.kind, source: diagram.source))]
             case .chart: [block]
+            // The address of the picture names the revision, so it always differs.
+            case .mapFrame(let map): [.mapFrame(MapFrame(wikidataIDs: map.wikidataIDs, source: map.source))]
             case .table(let table): table.cells.flatMap(\.blocks.diagrams)
             case .list(_, let items): items.flatMap(\.diagrams)
             case .descriptions(let entries): entries.flatMap { $0.details.flatMap(\.diagrams) }
@@ -244,7 +246,7 @@ extension [Block] {
             case .list(_, let items): return items.flatMap(\.drawings)
             case .descriptions(let entries): return entries.flatMap { $0.details.flatMap(\.drawings) }
             case .quote(let blocks): return blocks.drawings
-            case .paragraph, .note, .preformatted, .media, .diagram, .chart, .gallery, .references: return []
+            case .paragraph, .note, .preformatted, .media, .diagram, .chart, .mapFrame, .gallery, .references: return []
             }
         }
     }

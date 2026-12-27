@@ -87,6 +87,8 @@ public indirect enum Block: Sendable, Equatable, Codable {
     /// A picture made from a text, such as a timeline.
     case diagram(Diagram)
     case chart(Chart)
+    /// A map from OpenStreetMap. Maps made of a picture with dots are ``media(_:)``.
+    case mapFrame(MapFrame)
     case gallery([Media])
     /// The place where the references with these identifiers are listed.
     case references([String])

@@ -3,7 +3,7 @@
 extension [Inline] {
     /// White space as a browser shows it: runs become one space, none at the edges or around line breaks,
     /// neighbouring texts are joined and empty parts are gone. So are byte order marks, which some templates use as filling,
-    /// and a line of nothing but places for a line break.
+    /// and a line of nothing but places for a line break and protected spaces.
     var tidy: [Inline] {
         var state = Spacing()
         var result = collapsed(&state)
@@ -14,7 +14,7 @@ extension [Inline] {
     private var isInvisible: Bool {
         allSatisfy { item in
             switch item {
-            case .text(let text): text.unicodeScalars.allSatisfy { $0 == "\u{200B}" || $0 == " " }
+            case .text(let text): text.unicodeScalars.allSatisfy { $0 == "\u{200B}" || $0 == "\u{A0}" || $0 == " " }
             case .emphasis(let content), .strong(let content), .strikethrough(let content), .subscript(let content),
                  .superscript(let content), .link(_, let content): content.isInvisible
             case .lineBreak: true
@@ -130,7 +130,7 @@ extension [Block] {
             case .media(let media): media.withNested
             case .drawing(let drawing): drawing.parts.compactMap(\.picture)
             case .gallery(let items): items.flatMap(\.withNested)
-            case .preformatted, .diagram, .chart, .references: []
+            case .preformatted, .diagram, .chart, .mapFrame, .references: []
             }
         }
     }
