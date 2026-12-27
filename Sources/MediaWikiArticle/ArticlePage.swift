@@ -111,7 +111,7 @@ public struct ArticlePage: Sendable, Equatable {
 public struct ArticleLimits: Sendable, Equatable {
     public var maximumNodes = 400_000
     public var maximumDepth = 200
-    /// Cells of one table after merged cells are spread out.
+    /// Rows times columns of one table.
     public var maximumTableCells = 50_000
     public init() {}
 }
