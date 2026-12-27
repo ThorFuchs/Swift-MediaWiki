@@ -71,7 +71,7 @@ extension Article {
 
 extension [Inline] {
     /// Every part of a line, also those inside others, in reading order.
-    fileprivate var withNested: [Inline] {
+    var withNested: [Inline] {
         flatMap { item -> [Inline] in
             switch item {
             case .emphasis(let content), .strong(let content), .strikethrough(let content), .subscript(let content),
@@ -85,7 +85,7 @@ extension [Inline] {
 
 extension [Block] {
     /// Every part of every line in these blocks, in reading order.
-    fileprivate var inlines: [Inline] {
+    var inlines: [Inline] {
         flatMap { block -> [Inline] in
             switch block {
             case .paragraph(let content), .note(let content): content.withNested
