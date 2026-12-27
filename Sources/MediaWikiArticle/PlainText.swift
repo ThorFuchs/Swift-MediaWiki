@@ -23,7 +23,7 @@ extension Sequence where Element == Block {
 }
 
 extension Block {
-    /// Readable text, captions included, one line per paragraph, item or cell.
+    /// Readable text, captions and labels on pictures included, one line per paragraph, item or cell.
     public var plainText: String {
         switch self {
         case .paragraph(let content), .note(let content): content.plainText
@@ -34,7 +34,7 @@ extension Block {
         case .preformatted(let text): text
         case .table(let table):
             ([table.caption.plainText] + table.cells.map(\.blocks.plainText)).filter { !$0.isEmpty }.joined(separator: "\n")
-        case .media(let media): media.caption.plainText
+        case .media(let media): media.lines.map(\.plainText).filter { !$0.isEmpty }.joined(separator: "\n")
         case .gallery(let items): items.map(\.caption.plainText).filter { !$0.isEmpty }.joined(separator: "\n")
         case .references: ""
         }

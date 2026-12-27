@@ -190,6 +190,7 @@ struct ArticleParser {
             let content = try inlines(children(element.node)).tidy
             return content.isEmpty ? [] : [.paragraph([.strong(content)])]
         default:
+            if let map = try markedPicture(element) { return map }
             if classes.contains("mw-heading"), element.parent?.tagName == "section" { return [] }
             return classes.contains("Vorlage_Zitat") ? try quote(element) : try blocks(children(element.node))
         }
@@ -439,6 +440,51 @@ struct ArticleParser {
             originalWidth: try number("data-file-width"), originalHeight: try number("data-file-height"),
             displayWidth: try number("width"), displayHeight: try number("height"),
             alternativeText: try file.attribute("alt") ?? "", caption: caption)
+    }
+
+    /// A box with a picture and things laid over it at a share of its size, such as a map with dots.
+    /// Nil if the element is something else.
+    private mutating func markedPicture(_ element: HTMLElement) throws -> [Block]? {
+        guard try styles(element)["position"] == "relative" else { return nil }
+        let parts = try children(element.node).compactMap(\.element)
+        func share(_ value: String?) -> Double? {
+            guard let value, value.hasSuffix("%") else { return nil }
+            return Double(value.dropLast()).flatMap { $0.isFinite ? $0 / 100 : nil }
+        }
+        func position(_ styles: [String: String]) -> MediaMark? {
+            guard let x = share(styles["left"]), let y = share(styles["top"]) else { return nil }
+            return MediaMark(x: x, y: y, width: max(share(styles["width"]) ?? share(styles["right"]).map { 1 - x - $0 } ?? 0, 0),
+                             height: max(share(styles["height"]) ?? share(styles["bottom"]).map { 1 - y - $0 } ?? 0, 0))
+        }
+        // The picture comes first and what lies on it later. Look before reading, as reading counts what is left out.
+        guard let base = parts.first, try position(styles(base)) == nil, try !base.select("img").isEmpty,
+              try parts.dropFirst().contains(where: { try position(styles($0)) != nil }) else { return nil }
+        let before = omitted
+        let content = try blocks([base.node])
+        guard content.count == 1, case .media(var picture) = content[0] else { omitted = before; return nil }
+
+        var others: [HTMLNode] = []
+        for part in parts.dropFirst() where !(try isSkipped(part)) {
+            guard var mark = try position(styles(part)) else { others.append(part.node); continue }
+            let content = try blocks(children(part.node))
+            mark.symbols = content.media
+            mark.label = content.withoutTables.asLine.withoutMedia.tidy
+            if mark.label.isEmpty, let title = try part.attribute("title") ?? part.select("[title]").first?.attribute("title") {
+                mark.label = [Inline.text(title)].tidy
+            }
+            if mark.label.isEmpty, mark.symbols.isEmpty, mark.width == 0 || mark.height == 0 { continue }
+            picture.marks.append(mark)
+        }
+        return [.media(picture)] + (try blocks(others))
+    }
+
+    private func styles(_ element: HTMLElement) throws -> [String: String] {
+        var styles: [String: String] = [:]
+        for item in (try element.attribute("style") ?? "").split(separator: ";") {
+            let parts = item.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            if parts.count == 2 { styles[parts[0]] = parts[1] }
+        }
+        return styles
     }
 
     /// The address without the counters that the wiki adds to it.

@@ -88,13 +88,21 @@ extension [Inline] {
     var media: [Media] {
         flatMap { item -> [Media] in
             switch item {
-            case .media(let media): [media] + media.caption.media
+            case .media(let media): media.withNested
             case .emphasis(let content), .strong(let content), .strikethrough(let content),
                  .subscript(let content), .superscript(let content), .link(_, let content): content.media
             default: []
             }
         }
     }
+}
+
+extension Media {
+    /// The file with those in its caption and on top of it.
+    var withNested: [Media] { [self] + caption.media + marks.flatMap { $0.symbols + $0.label.media } }
+
+    /// Its caption, then the labels on it.
+    var lines: [[Inline]] { [caption] + marks.map(\.label) }
 }
 
 extension [Block] {
@@ -106,8 +114,8 @@ extension [Block] {
             case .descriptions(let entries): entries.flatMap { $0.term.media + $0.details.flatMap(\.media) }
             case .quote(let blocks): blocks.media
             case .table(let table): table.caption.media + table.cells.flatMap(\.blocks.media)
-            case .media(let media): [media] + media.caption.media
-            case .gallery(let items): items + items.flatMap(\.caption.media)
+            case .media(let media): media.withNested
+            case .gallery(let items): items.flatMap(\.withNested)
             case .preformatted, .references: []
             }
         }
@@ -123,5 +131,27 @@ extension [Block] {
             }
         }.filter { !$0.isEmpty }
         return Array<Inline>(lines.joined(separator: [.lineBreak]))
+    }
+}
+
+extension [Block] {
+    /// Tables that only arrange a label, taken apart into what is in them.
+    var withoutTables: [Block] {
+        flatMap { block -> [Block] in
+            guard case .table(let table) = block else { return [block] }
+            return table.cells.flatMap(\.blocks.withoutTables)
+        }
+    }
+}
+
+extension [Inline] {
+    var withoutMedia: [Inline] {
+        compactMap { item in
+            switch item {
+            case .media: nil
+            case .link(let target, let content): content.withoutMedia.isEmpty ? nil : .link(target, content.withoutMedia)
+            default: item
+            }
+        }
     }
 }

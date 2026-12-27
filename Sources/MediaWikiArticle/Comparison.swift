@@ -36,7 +36,7 @@ public enum SectionChange: Sendable, Hashable, CaseIterable {
     /// ``Section/textLines``.
     case text
     case tables
-    /// Files, their captions and their descriptions.
+    /// Files, their captions, their descriptions and the marks on them.
     case media
     /// Also those inside a text or a table, where they change these too.
     case formulas
@@ -131,7 +131,7 @@ extension Article {
 
 /// The parts of some blocks that are compared.
 private struct Content: Equatable {
-    struct Picture: Equatable { var file: String, caption: String, description: String }
+    struct Picture: Equatable { var file: String, caption: String, description: String, marks: [MediaMark] }
     struct Identity: Hashable { var text: [String], tables: [String] }
 
     var text: [String]
@@ -144,7 +144,8 @@ private struct Content: Equatable {
     init(_ blocks: [Block], citations: [String: String]) {
         text = blocks.textLines
         tables = blocks.tables.map(\.onlyText)
-        media = blocks.media.map { Picture(file: $0.fileTitle, caption: $0.caption.plainText, description: $0.alternativeText) }
+        media = blocks.media.map { Picture(file: $0.fileTitle, caption: $0.caption.plainText, description: $0.alternativeText,
+                                         marks: $0.marks.map { MediaMark(x: $0.x, y: $0.y, width: $0.width, height: $0.height, label: [.text($0.label.plainText)]) }) }
         for item in blocks.inlines {
             switch item {
             case .formula(let formula): formulas.append(formula)
