@@ -1,0 +1,139 @@
+{
+ "batchcomplete": true,
+ "query": {
+  "pages": [
+   {
+    "ns": 6,
+    "title": "Datei:Paris - Eiffelturm - Erste Plattform.jpg",
+    "missing": true,
+    "known": true,
+    "imagerepository": "shared",
+    "imageinfo": [
+     {
+      "size": 3099002,
+      "width": 3784,
+      "height": 2060,
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3d/Paris_-_Eiffelturm_-_Erste_Plattform.jpg/1280px-Paris_-_Eiffelturm_-_Erste_Plattform.jpg?utm_source=de.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "thumbwidth": 1280,
+      "thumbheight": 697,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/3d/Paris_-_Eiffelturm_-_Erste_Plattform.jpg?utm_source=de.wikipedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Paris_-_Eiffelturm_-_Erste_Plattform.jpg",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/11836180",
+      "extmetadata": {
+       "ImageDescription": {
+        "value": "Paris: Erste Plattform des Eiffelturms",
+        "source": "commons-desc-page"
+       },
+       "Credit": {
+        "value": "<span class=\"int-own-work\" lang=\"de\">Eigenes Werk</span>",
+        "source": "commons-desc-page"
+       },
+       "Artist": {
+        "value": "<a href=\"//commons.wikimedia.org/wiki/User:Taxiarchos228\" title=\"User:Taxiarchos228\">Taxiarchos228</a>",
+        "source": "commons-desc-page"
+       },
+       "LicenseShortName": {
+        "value": "CC BY 3.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by/3.0",
+        "source": "commons-desc-page"
+       }
+      },
+      "mime": "image/jpeg"
+     }
+    ]
+   },
+   {
+    "ns": 6,
+    "title": "Datei:Paris - Eiffelturm - Büste Gustave Eiffels2.jpg",
+    "missing": true,
+    "known": true,
+    "imagerepository": "shared",
+    "imageinfo": [
+     {
+      "size": 6336189,
+      "width": 2766,
+      "height": 4103,
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4b/Paris_-_Eiffelturm_-_B%C3%BCste_Gustave_Eiffels2.jpg/1280px-Paris_-_Eiffelturm_-_B%C3%BCste_Gustave_Eiffels2.jpg?utm_source=de.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "thumbwidth": 1280,
+      "thumbheight": 1899,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/4/4b/Paris_-_Eiffelturm_-_B%C3%BCste_Gustave_Eiffels2.jpg?utm_source=de.wikipedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Paris_-_Eiffelturm_-_B%C3%BCste_Gustave_Eiffels2.jpg",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/18487283",
+      "extmetadata": {
+       "ImageDescription": {
+        "value": "Eiffelturm: Büste von Gustave Eiffel",
+        "source": "commons-desc-page"
+       },
+       "Credit": {
+        "value": "<span class=\"int-own-work\" lang=\"de\">Eigenes Werk</span>",
+        "source": "commons-desc-page"
+       },
+       "Artist": {
+        "value": "<a href=\"//commons.wikimedia.org/wiki/User:Taxiarchos228\" title=\"User:Taxiarchos228\">Taxiarchos228</a>",
+        "source": "commons-desc-page"
+       },
+       "LicenseShortName": {
+        "value": "FAL",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "LicenseUrl": {
+        "value": "http://artlibre.org/licence/lal/en",
+        "source": "commons-desc-page"
+       }
+      },
+      "mime": "image/jpeg"
+     }
+    ]
+   },
+   {
+    "ns": 6,
+    "title": "Datei:Paris - Eiffelturm - Aufzug4.jpg",
+    "missing": true,
+    "known": true,
+    "imagerepository": "shared",
+    "imageinfo": [
+     {
+      "size": 4553196,
+      "width": 3280,
+      "height": 2512,
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0c/Paris_-_Eiffelturm_-_Aufzug4.jpg/1280px-Paris_-_Eiffelturm_-_Aufzug4.jpg?utm_source=de.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "thumbwidth": 1280,
+      "thumbheight": 980,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/0/0c/Paris_-_Eiffelturm_-_Aufzug4.jpg?utm_source=de.wikipedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Paris_-_Eiffelturm_-_Aufzug4.jpg",
+      "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/18487296",
+      "extmetadata": {
+       "ImageDescription": {
+        "value": "Eiffelturm: Aufzug",
+        "source": "commons-desc-page"
+       },
+       "Credit": {
+        "value": "<span class=\"int-own-work\" lang=\"de\">Eigenes Werk</span>",
+        "source": "commons-desc-page"
+       },
+       "Artist": {
+        "value": "<a href=\"//commons.wikimedia.org/wiki/User:Taxiarchos228\" title=\"User:Taxiarchos228\">Taxiarchos228</a>",
+        "source": "commons-desc-page"
+       },
+       "LicenseShortName": {
+        "value": "FAL",
+        "source": "commons-desc-page",
+        "hidden": ""
+       },
+       "LicenseUrl": {
+        "value": "http://artlibre.org/licence/lal/en",
+        "source": "commons-desc-page"
+       }
+      },
+      "mime": "image/jpeg"
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,2 +1,61 @@
 # Swift-MediaWiki
-Reads MediaWiki articles, such as Wikipedia, into a clean Swift model.
+
+Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fixed revision and takes it apart into a clean Swift model: outline, text with links, infobox, tables, pictures, formulas and references.
+
+> Private and before its first release. Tested on Linux, not yet on a Mac.
+
+| Product | What it does | Needs the network |
+| --- | --- | --- |
+| `MediaWikiArticle` | The model of an article and the parser | No |
+| `MediaWikiClient` | Search, loading, author and licence of files | Yes, only when you call it |
+
+Storing, showing and asking the person before anything goes out are up to the app.
+
+## Use
+
+```swift
+import MediaWikiArticle
+import MediaWikiClient
+
+let client = MediaWikiClient(
+    wiki: .wikipedia("de")!,
+    // Wikimedia wants a public contact. There is no default.
+    identity: ClientIdentity(application: "MyApp", version: "1.0", contact: URL(string: "https://example.org")!)!)
+
+let results = try await client.search("Eiffelturm")
+let page = try await client.page(results[0].key)
+
+// Keep this. It is the original, byte for byte, and names its revision and licence.
+let original = page.response
+
+let article = try page.article()
+article.sections.map(\.title)
+article.infoboxes.first?.rows
+
+let files = try await client.fileInfo(article.media.map(\.media.fileTitle), width: 1280)
+```
+
+Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia("de")!).article()`.
+
+## What to know
+
+- **The original is the truth.** The model is derived and can be built again when the parser gets better.
+- **Nothing is made up.** An article without an infobox has none. A file without a known author has `nil`.
+- **Nothing vanishes silently.** `Article.omitted` counts what the parser met and has no form for, such as timelines that the wiki draws. Navigation, edit links and hidden helpers are left out on purpose.
+- **Formulas** carry the TeX of their authors. `\begin{align}` may stand in a line of text, but many renderers want display mode for it.
+- **`plainText`** is meant for search. Superscripts lose their position there, so 10¹⁵ reads 1015.
+- **HTML versions** 2.x are read. Another version is a clear error, and the original can still be kept.
+- **Waiting.** Requests go out one after the other. If the wiki asks to wait, the client does so for up to a minute, then it fails with the time that was asked for.
+- **Hosts.** Requests and redirects only go to the wiki and to `upload.wikimedia.org` and `thumb.wikimedia.org`, always over https.
+
+Only Wikipedia in German and English has been tried. Other wikis need the REST API of MediaWiki under `/w/rest.php`.
+
+## Tests
+
+`swift test` needs no network. The parser is tested with four real articles, see [their sources](Tests/MediaWikiArticleTests/Articles/SOURCES.md).
+
+## Licence
+
+The code is under [Apache 2.0](LICENSE). The articles in the tests are under CC BY-SA 4.0. The loader follows ideas from the Research Explorer in [Swift-MCP-Examples](https://github.com/ThorFuchs/Swift-MCP-Examples). HTML is read with [Swift-HTML](https://github.com/ThorFuchs/Swift-HTML).
+
+This package is not made or endorsed by the Wikimedia Foundation.

@@ -1,0 +1,15 @@
+{
+  "originHash" : "335b0534954cf7cf510afbd1db7f9743e35857bdfae510623b761ef2341d8816",
+  "pins" : [
+    {
+      "identity" : "swift-html",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ThorFuchs/Swift-HTML.git",
+      "state" : {
+        "revision" : "7d72a9944b76f4d5d21df8c8634fecb60768b186",
+        "version" : "0.3.0"
+      }
+    }
+  ],
+  "version" : 3
+}
