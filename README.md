@@ -96,6 +96,7 @@ Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia(
 - **Coordinates** are those of the subject, read from the link to GeoHack that the article marks as its own, on earth or another body. Tried with real articles in German only. A wiki that marks them differently gives `nil`.
 - **Infoboxes** come as `rows` to read and as a `grid` with the column and spans of every cell. `gridRows` leads from one to the other, for example to find the line below a picture.
 - **Maps with dots** are one picture with `marks`: the place as shares of width and height, the label and the files of the dot. Tried with a real article in German only.
+- **Drawings** are pictures and colored areas that belong together, such as a football kit. Each part has its place as shares of the whole, from the lowest to the one on top. Only boxes with places in pixels and without text are read as one, others come as single pictures.
 - **Formulas** carry the TeX of their authors. `\begin{align}` may stand in a line of text, but many renderers want display mode for it.
 - **`plainText`** is meant for search. Superscripts lose their position there, so 10¹⁵ reads 1015.
 - **Quotes** are looked for by their exact words, where any run of space counts as one and soft hyphens are ignored. If the words are there more than once, the text around them decides, then the section. Similar words are never offered. Headings and infoboxes are not searched.

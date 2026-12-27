@@ -115,6 +115,7 @@ extension [Block] {
             case .quote(let blocks): blocks.media
             case .table(let table): table.caption.media + table.cells.flatMap(\.blocks.media)
             case .media(let media): media.withNested
+            case .drawing(let drawing): drawing.parts.compactMap(\.picture)
             case .gallery(let items): items.flatMap(\.withNested)
             case .preformatted, .references: []
             }
@@ -127,6 +128,7 @@ extension [Block] {
             switch block {
             case .paragraph(let content), .note(let content): content
             case .media(let media): [.media(media)]
+            case .drawing(let drawing): drawing.parts.compactMap { $0.picture.map(Inline.media) }
             default: block.plainText.isEmpty ? [] : [.text(block.plainText)]
             }
         }.filter { !$0.isEmpty }

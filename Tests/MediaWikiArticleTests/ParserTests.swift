@@ -136,6 +136,50 @@ private func lead(_ body: String) throws -> [Block] {
         #expect(try lead("<p><a role='button'>/dʒ/</a></p>").plainText == "/dʒ/")
     }
 
+    /// Built like the kit in the infobox of FC Bayern in German.
+    @Test func aKitIsOneDrawing() throws {
+        func part(_ x: Int, _ y: Int, _ width: Int, _ height: Int, _ more: String, _ file: String) -> String {
+            """
+            <div style="position: absolute; left: \(x)\(x == 0 ? "" : "px"); top: \(y)px; width: \(width)px; height: \(height)px;\(more)">\
+            <span typeof="mw:File"><span><img resource="./Datei:\(file)" src="//x.org/a" width="\(width)" height="\(height)"/></span></span></div>
+
+            """
+        }
+        func kit(_ parts: String) -> String {
+            """
+            <div style="width: 100px; margin: 0 auto;">
+            <div style="position: relative; left: 0; top: 0; width: 100px; height: 135px;">
+            \(parts)</div></div>
+            """
+        }
+        let red = " background: #FF0000; color:inherit;"
+        let body = part(31, 0, 38, 59, red, "Kit_body.png"), socks = part(0, 95, 100, 40, " background-color:#FFF", "Kit_socks.svg")
+        func cell(_ kit: String) -> String { "<section><table><tr><td>\(kit)Home</td></tr></table></section>" }
+        let article = try parse(cell(kit(body + part(31, 0, 38, 59, "", "Kit_body.svg") + socks)))
+        guard case .table(let table) = article.sections[0].blocks.first, let blocks = table.cells.first?.blocks,
+              case .drawing(let drawing) = blocks.first else { Issue.record("no drawing"); return }
+        #expect(blocks.count == 2 && blocks.plainText == "Home")
+        #expect(drawing.displayWidth == 100 && drawing.displayHeight == 135)
+        #expect(drawing.parts.map(\.picture?.fileTitle) == ["Datei:Kit body.png", "Datei:Kit body.svg", "Datei:Kit socks.svg"])
+        #expect(drawing.parts.map(\.color) == [RGBColor(red: 255, green: 0, blue: 0), nil, RGBColor(red: 255, green: 255, blue: 255)])
+        let first = drawing.parts[0], last = drawing.parts[2]
+        #expect(first.x == 0.31 && first.y == 0 && first.width == 0.38 && first.height == 59.0 / 135)
+        #expect(last.x == 0 && last.y == 95.0 / 135 && last.width == 1)
+        // The files are still found, and another color is a change.
+        #expect(article.media.count == 3)
+        let blue = try parse(cell(kit(body.replacing("#FF0000", with: "blue") + part(31, 0, 38, 59, "", "Kit_body.svg") + socks)))
+        #expect(article.changes(to: blue).pairs.map(\.changes) == [Set([SectionChange.media])])
+        // With text or a turned part it stays what it was.
+        for other in [body + socks + "Text", body + socks.replacing("top:", with: "transform:rotate(9deg);top:"), body] {
+            #expect(try lead(kit(other)).allSatisfy { if case .drawing = $0 { false } else { true } })
+        }
+    }
+
+    @Test func colorsAreReadAsNumbers() {
+        #expect(RGBColor(css: "#BE3075") == RGBColor(red: 0xBE, green: 0x30, blue: 0x75) && RGBColor(css: "Navy") == RGBColor(red: 0, green: 0, blue: 128))
+        for text in ["", "#", "#12", "#12345678", "#+12345", "#zzz", "transparent", "inherit", "var(--a,#fff)"] { #expect(RGBColor(css: text) == nil) }
+    }
+
     /// Built like the infobox of Berlin in German, revision 273158365: flag and coat of arms on the left, a map on the right.
     @Test func infoboxKnowsWhatStandsBelowAPicture() throws {
         func image(_ name: String) -> String { "<figure typeof='mw:File'><a href='./X'><img resource='./File:\(name)' src='//x.org/a'/></a><figcaption>Tip</figcaption></figure>" }

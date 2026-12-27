@@ -191,6 +191,7 @@ struct ArticleParser {
             return content.isEmpty ? [] : [.paragraph([.strong(content)])]
         default:
             if let map = try markedPicture(element) { return map }
+            if let drawing = try drawing(element) { return [.drawing(drawing)] }
             if classes.contains("mw-heading"), element.parent?.tagName == "section" { return [] }
             return classes.contains("Vorlage_Zitat") ? try quote(element) : try blocks(children(element.node))
         }
@@ -464,6 +465,37 @@ struct ArticleParser {
             picture.marks.append(mark)
         }
         return [.media(picture)] + (try blocks(others))
+    }
+
+    /// A box of a known size in which every part has its place in pixels, such as a football kit.
+    /// Nil if the element is something else, also if a part holds text or is turned.
+    private mutating func drawing(_ element: HTMLElement) throws -> Drawing? {
+        func pixels(_ value: String?) -> Double? {
+            guard let value else { return nil }
+            return Double(value.hasSuffix("px") ? value.dropLast(2) : value == "0" ? "0" : "").flatMap { $0.isFinite ? $0 : nil }
+        }
+        let box = try styles(element)
+        guard box["position"] == "relative", let width = pixels(box["width"]), let height = pixels(box["height"]),
+              width > 0, height > 0, try !element.select("img").isEmpty else { return nil }
+        let before = omitted
+        var drawing = Drawing(displayWidth: width, displayHeight: height, parts: [])
+        for child in try children(element.node) {
+            if let text = child.wholeText, !text.allSatisfy(\.isWhitespace) { omitted = before; return nil }
+            guard let part = child.element, !(try isSkipped(part)) else { continue }
+            let style = try styles(part), content = try blocks(children(part.node))
+            guard style["position"] == "absolute", style["transform"] == nil, style["z-index"] == nil,
+                  let x = pixels(style["left"]), let y = pixels(style["top"]),
+                  let partWidth = pixels(style["width"]), let partHeight = pixels(style["height"]), partWidth > 0, partHeight > 0
+            else { omitted = before; return nil }
+            let picture = content.first.flatMap(Self.onlyPicture)
+            guard content.count == (picture == nil ? 0 : 1) else { omitted = before; return nil }
+            let color = (style["background-color"] ?? style["background"]).flatMap(RGBColor.init(css:))
+            if picture == nil, color == nil { continue }
+            drawing.parts.append(.init(x: x / width, y: y / height, width: partWidth / width, height: partHeight / height,
+                                       color: color, picture: picture))
+        }
+        guard drawing.parts.count > 1 else { omitted = before; return nil }
+        return drawing
     }
 
     /// The picture that a block consists of, also inside a link, as maps of the English Wikipedia lead to a larger map.

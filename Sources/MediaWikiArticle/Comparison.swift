@@ -137,6 +137,7 @@ private struct Content: Equatable {
     var text: [String]
     var tables: [Table]
     var media: [Picture]
+    var drawings: [Drawing]
     var formulas: [Formula] = []
     var links: [LinkTarget] = []
     var references: [String] = []
@@ -144,6 +145,7 @@ private struct Content: Equatable {
     init(_ blocks: [Block], citations: [String: String]) {
         text = blocks.textLines
         tables = blocks.tables.map(\.onlyText)
+        drawings = blocks.drawings
         media = blocks.media.map { Picture(file: $0.fileTitle, caption: $0.caption.plainText, description: $0.alternativeText,
                                          marks: $0.marks.map { MediaMark(x: $0.x, y: $0.y, width: $0.width, height: $0.height, label: [.text($0.label.plainText)]) }) }
         for item in blocks.inlines {
@@ -165,7 +167,7 @@ private struct Content: Equatable {
         var changes: Set<SectionChange> = []
         if text != other.text { changes.insert(.text) }
         if tables != other.tables { changes.insert(.tables) }
-        if media != other.media { changes.insert(.media) }
+        if media != other.media || drawings != other.drawings { changes.insert(.media) }
         if formulas != other.formulas { changes.insert(.formulas) }
         if links != other.links { changes.insert(.links) }
         if references != other.references { changes.insert(.references) }
@@ -194,7 +196,7 @@ extension [Block] {
             case .list(_, let items): items.flatMap(\.textLines)
             case .descriptions(let entries): entries.flatMap { [$0.term.plainText] + $0.details.flatMap(\.textLines) }
             case .quote(let blocks): blocks.textLines
-            case .table, .media, .gallery, .references: []
+            case .table, .media, .drawing, .gallery, .references: []
             }
         }.filter { !$0.isEmpty }
     }
@@ -206,7 +208,23 @@ extension [Block] {
             case .list(_, let items): items.flatMap(\.tables)
             case .descriptions(let entries): entries.flatMap { $0.details.flatMap(\.tables) }
             case .quote(let blocks): blocks.tables
-            case .paragraph, .note, .preformatted, .media, .gallery, .references: []
+            case .paragraph, .note, .preformatted, .media, .drawing, .gallery, .references: []
+            }
+        }
+    }
+
+    /// The parts of all drawings without their pictures, which are compared with the others.
+    fileprivate var drawings: [Drawing] {
+        flatMap { block -> [Drawing] in
+            switch block {
+            case .drawing(var drawing):
+                for index in drawing.parts.indices { drawing.parts[index].picture = nil }
+                return [drawing]
+            case .table(let table): return table.cells.flatMap(\.blocks.drawings)
+            case .list(_, let items): return items.flatMap(\.drawings)
+            case .descriptions(let entries): return entries.flatMap { $0.details.flatMap(\.drawings) }
+            case .quote(let blocks): return blocks.drawings
+            case .paragraph, .note, .preformatted, .media, .gallery, .references: return []
             }
         }
     }
