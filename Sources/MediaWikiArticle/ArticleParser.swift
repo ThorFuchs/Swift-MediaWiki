@@ -449,7 +449,7 @@ struct ArticleParser {
               try parts.dropFirst().contains(where: { try position(styles($0)) != nil }) else { return nil }
         let before = omitted
         let content = try blocks([base.node])
-        guard content.count == 1, case .media(var picture) = content[0] else { omitted = before; return nil }
+        guard content.count == 1, var picture = Self.onlyPicture(content[0]) else { omitted = before; return nil }
 
         var others: [HTMLNode] = []
         for part in parts.dropFirst() where !(try isSkipped(part)) {
@@ -464,6 +464,18 @@ struct ArticleParser {
             picture.marks.append(mark)
         }
         return [.media(picture)] + (try blocks(others))
+    }
+
+    /// The picture that a block consists of, also inside a link, as maps of the English Wikipedia lead to a larger map.
+    private static func onlyPicture(_ block: Block) -> Media? {
+        switch block {
+        case .media(let picture): return picture
+        case .paragraph(var line):
+            while line.count == 1, case .link(_, let content) = line[0] { line = content.tidy }
+            guard line.count == 1, case .media(let picture) = line[0] else { return nil }
+            return picture
+        default: return nil
+        }
     }
 
     private func styles(_ element: HTMLElement) throws -> [String: String] {
@@ -513,6 +525,8 @@ struct ArticleParser {
     private mutating func isSkipped(_ element: HTMLElement) throws -> Bool {
         if Self.silentTags.contains(element.tagName) { return true }
         if Self.unsupportedTags.contains(element.tagName) { omit(element.tagName); return true }
+        // A button that lies on a picture, such as the one of a map. Others can hold text, such as how a name is spoken.
+        if try element.attribute("role") == "button", try styles(element)["position"] == "absolute" { return true }
         if !(try classes(element).isDisjoint(with: Self.skippedClasses)) { return true }
         for type in try tokens(element, "typeof") where type.hasPrefix("mw:Extension/") {
             let name = String(type.dropFirst("mw:Extension/".count))

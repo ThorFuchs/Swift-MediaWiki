@@ -116,6 +116,26 @@ private func lead(_ body: String) throws -> [Block] {
         #expect(try lead("<div style='position:relative'>\(image("Map.png"))<p>Text</p></div>").count == 2)
     }
 
+    /// Built like the map of Berlin in English: the picture leads to a larger map and has a button on it.
+    @Test func marksOnAPictureInsideALink() throws {
+        func image(_ name: String) -> String { "<span typeof='mw:File'><span><img resource='./File:\(name)' src='//x.org/a'/></span></span>" }
+        let article = try parse("""
+            <section><div class="locmap"><div style="position:relative;width:250px">\
+            <a class="mw-kartographer-maplink" href="./Special:Map/5/52/13/en">\(image("Map.svg"))\
+            <div role="button" class="cdx-button" style="position:absolute;top:10px;left:10px">\(image("Icon.svg"))</div></a>\
+            <div style="position:absolute;top:26%;left:80%">\(image("Dot.svg"))<div>Berlin</div></div>\
+            <div style="position:absolute;right:0;bottom:0"><a href="./File:Map.svg">Map credit</a></div></div></div></section>
+            """)
+        let blocks = article.sections[0].blocks
+        guard case .media(let picture) = blocks.first else { Issue.record("no picture"); return }
+        #expect(picture.fileTitle == "File:Map.svg" && picture.marks.count == 1)
+        #expect(picture.marks.first?.x == 0.8 && picture.marks.first?.y == 0.26)
+        #expect(picture.marks.first?.label == [.text("Berlin")])
+        #expect(blocks.count == 2 && blocks.last?.plainText == "Map credit")
+        #expect(!blocks.media.contains { $0.fileTitle == "File:Icon.svg" } && article.omitted.isEmpty)
+        #expect(try lead("<p><a role='button'>/dʒ/</a></p>").plainText == "/dʒ/")
+    }
+
     /// Built like the infobox of Berlin in German, revision 273158365: flag and coat of arms on the left, a map on the right.
     @Test func infoboxKnowsWhatStandsBelowAPicture() throws {
         func image(_ name: String) -> String { "<figure typeof='mw:File'><a href='./X'><img resource='./File:\(name)' src='//x.org/a'/></a><figcaption>Tip</figcaption></figure>" }
