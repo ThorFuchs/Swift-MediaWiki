@@ -72,6 +72,19 @@ let history = try await client.revisions(pageID: page.source.pageID)
 let older = try await client.page(revision: history.revisions[1].id, pageID: history.pageID)
 ```
 
+What changed between them, section by section:
+
+```swift
+let old = try older.article()
+let changes = old.changes(to: article)
+changes.added.map { article.sections[$0].title }
+for pair in changes.pairs where pair.changes.contains(.text) {
+    // Hand these to a text comparison, such as Swift-Diff.
+    old.sections[pair.old].textLines
+    article.sections[pair.new].textLines
+}
+```
+
 Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia("de")!).article()`.
 
 ## What to know
@@ -84,6 +97,7 @@ Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia(
 - **Formulas** carry the TeX of their authors. `\begin{align}` may stand in a line of text, but many renderers want display mode for it.
 - **`plainText`** is meant for search. Superscripts lose their position there, so 10¹⁵ reads 1015.
 - **Quotes** are looked for by their exact words, where any run of space counts as one. If the words are there more than once, the text around them decides, then the section. Similar words are never offered. Headings and infoboxes are not searched.
+- **Comparing** pairs sections by heading and place or by equal content. A section with a new heading and new text counts as removed and added. Bold and italic type, the size of pictures and the numbers of references are not compared.
 - **HTML versions** 2.x are read. Another version is a clear error, and the original can still be kept.
 - **Waiting.** Requests go out one after the other. If the wiki asks to wait, the client does so for up to a minute, then it fails with the time that was asked for.
 - **History.** Names and comments of editors are not read into `Revision`. The kept original of an older version still holds them. `source.historyURL` leads to the authors. An older version names the licence that the wiki gives today.
