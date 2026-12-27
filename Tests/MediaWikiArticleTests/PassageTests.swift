@@ -45,6 +45,19 @@ private func words(_ article: Article, _ match: PassageMatch) -> String? {
         #expect(words(plain, plain.find(quote)) == "330 m hoch, h = 330. Neu")
     }
 
+    /// They only mark where a word may break, and an editor can add or remove them at any time.
+    @Test func softHyphensDoNotCount() throws {
+        let soft = article([line("Die Aus\u{AD}sichts\u{AD}platt\u{AD}form\u{AD} ist oben, die Aussichtsplattform unten.")])
+        let places = soft.locations(of: "Aussichtsplattform")
+        #expect(places.map { String(soft.sections[0].plainText[$0.range]) } == ["Aus\u{AD}sichts\u{AD}platt\u{AD}form", "Aussichtsplattform"])
+        #expect(soft.locations(of: "Aussichts\u{AD}plattform") == places && soft.locations(of: "\u{AD}").isEmpty)
+        let plain = article([line("Die Aussichtsplattform ist oben, die Aussichtsplattform unten.")])
+        for (place, other) in zip(places, plain.locations(of: "Aussichtsplattform")) {
+            #expect(plain.find(try #require(soft.passage(at: place, source: source))) == .found(other))
+            #expect(soft.find(try #require(plain.passage(at: other, source: source))) == .found(place))
+        }
+    }
+
     @Test func theTextAroundDecides() throws {
         let old = article([line("Der Turm ist alt. Das Haus ist alt.")], [line("Der Baum ist alt.")])
         let quotes = old.locations(of: "ist alt").compactMap { old.passage(at: $0, source: source) }
