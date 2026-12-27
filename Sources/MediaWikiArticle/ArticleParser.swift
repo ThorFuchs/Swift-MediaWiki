@@ -158,6 +158,17 @@ struct ArticleParser {
                 continue
             }
             if try isSkipped(element) { continue }
+            // The text of a note goes on in the line of its sign.
+            if !line.isEmpty, try classes(element).contains("reference-text") {
+                var text = try blocks(children(element.node))
+                if case .paragraph(let first)? = text.first {
+                    line += first
+                    text.removeFirst()
+                }
+                flush()
+                result += text
+                continue
+            }
             flush()
             result += try block(element)
         }
@@ -369,25 +380,36 @@ struct ArticleParser {
     }
 
     /// The content of a table with a single column, which only puts things below each other. Nil if it holds data
-    /// or floats beside the text, as its parts would then mix with that text.
+    /// or floats beside the text, as its parts would then mix with that text. A picture alone may float.
     private mutating func stack(_ element: HTMLElement) throws -> [Block]? {
-        guard !(try classes(element).contains("wikitable")), !(try isFloating(element)) else { return nil }
+        guard !(try classes(element).contains("wikitable")) else { return nil }
         let grid = try element.tableGrid(maximumSlots: limits.maximumTableCells)
         guard grid.columnCount == 1, grid.caption == nil, !grid.cells.contains(where: \.isHeader) else { return nil }
-        var result: [Block] = []
+        let isFloating = try isFloating(element)
+        // Reading may be in vain then, so not for tables inside of tables.
+        if isFloating, try grid.cells.contains(where: { try !$0.element.select("table").isEmpty }) { return nil }
+        let before = self
+        var parts: [[Block]] = []
         for cell in grid.cells {
             if try cell.element.parent.map({ try isSkipped($0) }) ?? false { continue }
             if try isSkipped(cell.element) { continue }
-            let content = try blocks(children(cell.element.node))
-            if content.count == 1, case .paragraph(let line) = content[0], Self.boldLine(content[0]) == nil,
-               try styles(cell.element)["font-weight"] == "bold" {
-                result.append(.paragraph([.strong(line)]))
-            } else { result += content }
+            var content = try blocks(children(cell.element.node))
+            if content.isEmpty { continue }
+            if content.count == 1, case .paragraph(let line) = content[0], Self.boldLine(content[0]) == nil {
+                if try styles(cell.element)["font-weight"] == "bold" {
+                    content = [.paragraph([.strong(line)])]
+                } else if let last = parts.last, last.count == 1, case .media(var picture) = last[0], picture.caption.isEmpty {
+                    // A picture with a line below it, as authors build a frame by hand.
+                    picture.caption = line
+                    parts[parts.count - 1] = [.media(picture)]
+                    continue
+                }
+            }
+            parts.append(content)
         }
-        // A picture with a line below it, as authors build a frame by hand.
-        if result.count == 2, case .media(var picture) = result[0], picture.caption.isEmpty, case .paragraph(let line) = result[1] {
-            picture.caption = line
-            return [.media(picture)]
+        let result = parts.flatMap(\.self)
+        if isFloating {
+            guard result.count == 1, case .media = result[0] else { self = before; return nil }
         }
         return result
     }
