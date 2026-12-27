@@ -86,6 +86,14 @@ private func lead(_ body: String) throws -> [Block] {
             == [[0, 0, 2, 1], [0, 1, 1, 2], [1, 1, 1, 1], [1, 2, 1, 1], [2, 0, 1, 3]])
     }
 
+    @Test func mergedCellsEndWithTheirPartOfTheTable() throws {
+        let blocks = try lead("""
+            <table><thead><tr><th rowspan="5">a</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table>
+            """)
+        guard case .table(let table)? = blocks.first else { Issue.record("no table"); return }
+        #expect(table.cells.map { [$0.row, $0.column, $0.rowSpan] } == [[0, 0, 1], [1, 0, 1]])
+    }
+
     @Test func hugeSpansAreRefused() {
         let row = "<tr>" + String(repeating: "<td colspan='1000'>x</td>", count: 60) + "</tr>"
         #expect(throws: ArticleError.tooLarge) { try lead("<table>\(row)</table>") }

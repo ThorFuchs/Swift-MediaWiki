@@ -27,6 +27,8 @@ struct ArticleParser {
             return article
         } catch let error as ArticleError {
             throw error
+        } catch is HTMLTableGridError {
+            throw .tooLarge
         } catch let error as HTMLTraversalError {
             throw error == .nodeLimit || error == .depthLimit ? .tooLarge : .unreadableHTML
         } catch {
@@ -245,27 +247,15 @@ struct ArticleParser {
     }
 
     private mutating func table(_ element: HTMLElement) throws -> Table? {
-        let rows = try rows(of: element)
-        var occupied: Set<[Int]> = [], cells: [Table.Cell] = [], columnCount = 0
-        for (row, line) in rows.enumerated() {
-            var column = 0
-            for cell in try self.cells(of: line) {
-                while occupied.contains([row, column]) { column += 1 }
-                let columns = min(max(Int(try cell.attribute("colspan") ?? "") ?? 1, 1), 1000)
-                // 0 means "to the end of the table".
-                let wanted = Int(try cell.attribute("rowspan") ?? "") ?? 1
-                let height = wanted == 0 ? rows.count - row : min(max(wanted, 1), rows.count - row)
-                guard occupied.count + columns * height <= limits.maximumTableCells else { throw ArticleError.tooLarge }
-                for y in row..<(row + height) { for x in column..<(column + columns) { occupied.insert([y, x]) } }
-                cells.append(Table.Cell(row: row, column: column, rowSpan: height, columnSpan: columns,
-                                        isHeader: cell.tagName == "th", blocks: try blocks(children(cell.node))))
-                column += columns
-                columnCount = max(columnCount, column)
-            }
+        let grid = try element.tableGrid(maximumSlots: limits.maximumTableCells)
+        var cells: [Table.Cell] = []
+        for cell in grid.cells {
+            cells.append(Table.Cell(row: cell.row, column: cell.column, rowSpan: cell.rowSpan, columnSpan: cell.columnSpan,
+                                    isHeader: cell.isHeader, blocks: try blocks(children(cell.element.node))))
         }
         guard cells.contains(where: { !$0.blocks.isEmpty }) else { return nil }
-        let title = try caption(of: element).map { try inlines(children($0.node)).tidy } ?? []
-        return Table(caption: title, rowCount: rows.count, columnCount: columnCount, cells: cells)
+        let title = try grid.caption.map { try inlines(children($0.node)).tidy } ?? []
+        return Table(caption: title, rowCount: grid.rowCount, columnCount: grid.columnCount, cells: cells)
     }
 
     private mutating func infobox(_ table: HTMLElement) throws -> Infobox {

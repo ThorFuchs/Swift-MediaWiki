@@ -10,7 +10,7 @@ let package = Package(
         .library(name: "MediaWikiClient", targets: ["MediaWikiClient"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/ThorFuchs/Swift-HTML.git", .upToNextMinor(from: "0.3.0")),
+        .package(url: "https://github.com/ThorFuchs/Swift-HTML.git", from: "0.4.0"),
     ],
     targets: [
         .target(name: "MediaWikiArticle", dependencies: [.product(name: "SwiftHTML", package: "swift-html")]),
