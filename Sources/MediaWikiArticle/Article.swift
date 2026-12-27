@@ -84,6 +84,9 @@ public indirect enum Block: Sendable, Equatable, Codable {
     case media(Media)
     /// Pictures that lie on each other and belong together.
     case drawing(Drawing)
+    /// A picture made from a text, such as a timeline.
+    case diagram(Diagram)
+    case chart(Chart)
     case gallery([Media])
     /// The place where the references with these identifiers are listed.
     case references([String])

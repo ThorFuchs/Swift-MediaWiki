@@ -137,8 +137,19 @@ struct ArticleParser {
             }
         }
         for node in nodes {
+            if let element = node.element, element.tagName == "wiki-chart",
+               let chart = try element.attribute("data-mw-chart").flatMap(Chart.init(json:)) {
+                flush()
+                result.append(.chart(chart))
+                continue
+            }
             guard let element = node.element, try isBlock(element) else {
                 line += try inlines([node])
+                continue
+            }
+            if let diagram = try diagram(element) {
+                flush()
+                result.append(.diagram(diagram))
                 continue
             }
             if try isSkipped(element) { continue }
@@ -355,7 +366,12 @@ struct ArticleParser {
             return try media(element).map { [.media($0)] } ?? []
         case _ where try isBlock(element):
             // A block where only a line fits, such as a list in a caption.
-            return [.lineBreak] + (try blocks([element.node]).asLine) + [.lineBreak]
+            let content = try blocks([element.node])
+            for block in content {
+                if case .diagram(let diagram) = block { omit(diagram.kind) }
+                if case .chart = block { omit("chart") }
+            }
+            return [.lineBreak] + content.asLine + [.lineBreak]
         default:
             return try content()
         }
@@ -368,14 +384,27 @@ struct ArticleParser {
         return [.reference(id: id.removingPercentEncoding ?? id, mark: try link.text())]
     }
 
+    /// What the authors wrote for a program of the wiki.
+    private struct ExtensionData: Decodable {
+        struct Body: Decodable { let extsrc: String? }
+        let name: String?, body: Body?
+    }
+
+    private func extensionData(_ element: HTMLElement) throws -> ExtensionData? {
+        try element.attribute("data-mw").flatMap { try? JSONDecoder().decode(ExtensionData.self, from: Data($0.utf8)) }
+    }
+
+    /// Nil if the element is something else or doesn't say what it is drawn from. Then it is counted as left out.
+    private func diagram(_ element: HTMLElement) throws -> Diagram? {
+        let types = try tokens(element, "typeof")
+        guard let kind = ["timeline", "graph"].first(where: { types.contains("mw:Extension/" + $0) }),
+              let source = try extensionData(element)?.body?.extsrc?.trimmingCharacters(in: .whitespacesAndNewlines), !source.isEmpty
+        else { return nil }
+        return Diagram(kind: kind, source: source, pictureURL: try element.select("img").first?.attribute("src").flatMap(Self.pictureURL))
+    }
+
     private mutating func formula(_ element: HTMLElement) throws -> [Inline] {
-        struct Extension: Decodable {
-            struct Body: Decodable { let extsrc: String? }
-            let name: String?, body: Body?
-        }
-        guard let data = try element.attribute("data-mw"),
-              let value = try? JSONDecoder().decode(Extension.self, from: Data(data.utf8)),
-              let source = value.body?.extsrc else { omit("math"); return [] }
+        guard let value = try extensionData(element), let source = value.body?.extsrc else { omit("math"); return [] }
         let isDisplay = try element.attribute("display") == "block" || classes(element).contains("mwe-math-element-block")
         return [.formula(Formula(source: source.trimmingCharacters(in: .whitespacesAndNewlines),
                                  notation: value.name == "chem" || value.name == "ce" ? .chemistry : .math,
@@ -573,6 +602,7 @@ struct ArticleParser {
 
     private mutating func isSkipped(_ element: HTMLElement) throws -> Bool {
         if Self.silentTags.contains(element.tagName) { return true }
+        if element.tagName == "wiki-chart" { omit("chart"); return true }
         if Self.unsupportedTags.contains(element.tagName) { omit(element.tagName); return true }
         // A button that lies on a picture, such as the one of a map. Others can hold text, such as how a name is spoken.
         if try element.attribute("role") == "button", try styles(element)["position"] == "absolute" { return true }

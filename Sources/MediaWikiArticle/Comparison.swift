@@ -138,6 +138,7 @@ private struct Content: Equatable {
     var tables: [Table]
     var media: [Picture]
     var drawings: [Drawing]
+    var diagrams: [Block]
     var formulas: [Formula] = []
     var links: [LinkTarget] = []
     var references: [String] = []
@@ -146,6 +147,7 @@ private struct Content: Equatable {
         text = blocks.textLines
         tables = blocks.tables.map(\.onlyText)
         drawings = blocks.drawings
+        diagrams = blocks.diagrams
         media = blocks.media.map { Picture(file: $0.fileTitle, caption: $0.caption.plainText, description: $0.alternativeText,
                                          marks: $0.marks.map { MediaMark(x: $0.x, y: $0.y, width: $0.width, height: $0.height, label: [.text($0.label.plainText)]) }) }
         for item in blocks.inlines {
@@ -167,7 +169,7 @@ private struct Content: Equatable {
         var changes: Set<SectionChange> = []
         if text != other.text { changes.insert(.text) }
         if tables != other.tables { changes.insert(.tables) }
-        if media != other.media || drawings != other.drawings { changes.insert(.media) }
+        if media != other.media || drawings != other.drawings || diagrams != other.diagrams { changes.insert(.media) }
         if formulas != other.formulas { changes.insert(.formulas) }
         if links != other.links { changes.insert(.links) }
         if references != other.references { changes.insert(.references) }
@@ -199,7 +201,7 @@ extension [Block] {
             case .list(_, let items): items.flatMap(\.textLines)
             case .descriptions(let entries): entries.flatMap { [$0.term.plainText] + $0.details.flatMap(\.textLines) }
             case .quote(let blocks): blocks.textLines
-            case .table, .media, .drawing, .gallery, .references: []
+            case .table, .media, .drawing, .diagram, .chart, .gallery, .references: []
             }
         }.filter { !$0.isEmpty }
     }
@@ -211,6 +213,21 @@ extension [Block] {
             case .list(_, let items): items.flatMap(\.tables)
             case .descriptions(let entries): entries.flatMap { $0.details.flatMap(\.tables) }
             case .quote(let blocks): blocks.tables
+            case .paragraph, .note, .preformatted, .media, .drawing, .diagram, .chart, .gallery, .references: []
+            }
+        }
+    }
+
+    /// Diagrams with nothing but the text they are drawn from, and charts.
+    fileprivate var diagrams: [Block] {
+        flatMap { block -> [Block] in
+            switch block {
+            case .diagram(let diagram): [.diagram(Diagram(kind: diagram.kind, source: diagram.source))]
+            case .chart: [block]
+            case .table(let table): table.cells.flatMap(\.blocks.diagrams)
+            case .list(_, let items): items.flatMap(\.diagrams)
+            case .descriptions(let entries): entries.flatMap { $0.details.flatMap(\.diagrams) }
+            case .quote(let blocks): blocks.diagrams
             case .paragraph, .note, .preformatted, .media, .drawing, .gallery, .references: []
             }
         }
@@ -227,7 +244,7 @@ extension [Block] {
             case .list(_, let items): return items.flatMap(\.drawings)
             case .descriptions(let entries): return entries.flatMap { $0.details.flatMap(\.drawings) }
             case .quote(let blocks): return blocks.drawings
-            case .paragraph, .note, .preformatted, .media, .gallery, .references: return []
+            case .paragraph, .note, .preformatted, .media, .diagram, .chart, .gallery, .references: return []
             }
         }
     }

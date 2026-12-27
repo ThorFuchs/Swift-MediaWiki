@@ -202,10 +202,17 @@ enum Sample: String, CaseIterable, Sendable {
         for sample in [Sample.einstein, .pythagoras, .jupiter] { #expect(try sample.article().coordinates == nil) }
     }
 
-    /// The timeline of the Eiffel Tower's height is drawn by the wiki. It is named instead of vanishing.
-    @Test func whatIsLeftOutIsNamed() throws {
-        #expect(try Sample.eiffelturm.article().omitted == ["timeline": 1])
-        for sample in [Sample.einstein, .pythagoras, .jupiter] { #expect(try sample.article().omitted.isEmpty) }
+    /// The visitors of the Eiffel Tower over the years are drawn by the wiki.
+    @Test func timelineOfTheVisitors() throws {
+        let diagrams = try Sample.eiffelturm.article().sections.flatMap(\.blocks).compactMap { if case .diagram(let diagram) = $0 { diagram } else { nil } }
+        let diagram = try #require(diagrams.first)
+        #expect(diagrams.count == 1 && diagram.kind == "timeline")
+        #expect(diagram.source.hasPrefix("ImageSize") && diagram.source.contains("at:2025 tillpos:201"))
+        #expect(diagram.pictureURL?.absoluteString == "https://upload.wikimedia.org/wikipedia/de/timeline/0iia9k41ajxzery79pww5m74pvrnro1.svg")
+    }
+
+    @Test func nothingIsLeftOut() throws {
+        for sample in [Sample.einstein, .pythagoras, .jupiter, .eiffelturm] { #expect(try sample.article().omitted.isEmpty) }
     }
 
     @Test(arguments: Sample.allCases) func survivesCoding(_ sample: Sample) throws {
