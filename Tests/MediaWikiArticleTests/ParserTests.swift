@@ -276,6 +276,13 @@ private func lead(_ body: String) throws -> [Block] {
         #expect(table.cells.map(\.blocks.plainText) == ["1"])
         let picture = "<tr><td><span typeof='mw:File'><img resource='./File:A.jpg'/></span></td></tr><tr><td>Below</td></tr>"
         #expect(try lead("<table>\(picture)</table>") == [.media(Media(fileTitle: "File:A.jpg", kind: .other, caption: [.text("Below")]))])
+        // Built like the map of power plants in the article on Berlin in German.
+        let map = try lead("""
+            <table class="float-right"><tr><td><div style="position:relative"><span typeof="mw:File"><img resource="./File:Map.svg"/></span>\
+            <div style="position:absolute; top:14%; left:62%"><table style="position:absolute"><tr><td><small>Buch</small></td></tr></table></div></div></td></tr>\
+            <tr><td><div>Power plants</div></td></tr></table>
+            """)
+        #expect(map.count == 1 && map.media.first?.marks.map(\.label) == [[.text("Buch")]] && map.media.first?.caption == [.text("Power plants")])
         // As around the moons in the article on Jupiter in English.
         let mixed = try lead("<table><tr><td>\(inner)</td></tr>\(picture)</table>")
         #expect(mixed.count == 2 && mixed.last == .media(Media(fileTitle: "File:A.jpg", kind: .other, caption: [.text("Below")])))

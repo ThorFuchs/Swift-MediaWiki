@@ -386,8 +386,12 @@ struct ArticleParser {
         let grid = try element.tableGrid(maximumSlots: limits.maximumTableCells)
         guard grid.columnCount == 1, grid.caption == nil, !grid.cells.contains(where: \.isHeader) else { return nil }
         let isFloating = try isFloating(element)
-        // Reading may be in vain then, so not for tables inside of tables.
-        if isFloating, try grid.cells.contains(where: { try !$0.element.select("table").isEmpty }) { return nil }
+        // Reading may be in vain then, so not for tables inside of tables. Names of dots on a map are tables too, but lie on it.
+        if isFloating {
+            for inner in try grid.cells.flatMap({ try $0.element.select("table") }) {
+                guard try styles(inner)["position"] == "absolute", !(try self.isFloating(inner)) else { return nil }
+            }
+        }
         let before = self
         var parts: [[Block]] = []
         for cell in grid.cells {
