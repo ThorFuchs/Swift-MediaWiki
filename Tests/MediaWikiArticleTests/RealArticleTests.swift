@@ -102,6 +102,23 @@ enum Sample: String, CaseIterable, Sendable {
         #expect(box.rows.contains { if case .heading(let title) = $0 { title.plainText == "Turmdaten" } else { false } })
     }
 
+    /// A map of Paris with the tower, and in its corner a map of France with Paris.
+    @Test func dotsOnAMap() throws {
+        let article = try Sample.eiffelturm.article()
+        let maps = article.media.map(\.media).filter { !$0.marks.isEmpty }
+        #expect(maps.map(\.fileTitle) == ["Datei:Paris department land cover location map.svg", "Datei:Reliefkarte Frankreich.png"])
+        let tower = try #require(maps.first?.marks.first), paris = try #require(maps.last?.marks.first)
+        #expect(maps.allSatisfy { $0.marks.count == 1 })
+        #expect(abs(tower.x - 0.312) < 0.000_1 && abs(tower.y - 0.482) < 0.000_1 && tower.width == 0 && tower.height == 0)
+        #expect(tower.label == [.text("Eiffelturm")] && tower.symbols.map(\.fileTitle) == ["Datei:Red pog.svg"])
+        #expect(tower.symbols.first?.displayWidth == 8)
+        #expect(paris.label.plainText == "Paris" && paris.symbols.isEmpty)
+        #expect(abs(paris.x - 0.507_12) < 0.000_1 && abs(paris.width - 0.016_61) < 0.000_1 && abs(paris.height - 0.010_71) < 0.000_1)
+        // The dot has an author too.
+        #expect(article.media.contains { $0.media.fileTitle == "Datei:Red pog.svg" })
+        for sample in [Sample.einstein, .pythagoras, .jupiter] { #expect(try sample.article().media.allSatisfy(\.media.marks.isEmpty)) }
+    }
+
     @Test func infoboxEnglish() throws {
         let box = try #require(try Sample.jupiter.article().infoboxes.first)
         #expect(box.title.plainText == "Jupiter")

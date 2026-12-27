@@ -93,6 +93,29 @@ private func lead(_ body: String) throws -> [Block] {
         ])])
     }
 
+    /// Several dots with links, as a map in the text has them.
+    @Test func marksOnAPicture() throws {
+        func image(_ name: String) -> String { "<span typeof='mw:File'><a href='./X'><img resource='./File:\(name)' src='//x.org/a' width='9' height='9'/></a></span>" }
+        func dot(_ style: String, _ content: String) -> String { "<div style='\(style)'>\(content)</div>" }
+        let map = """
+            <div style="position: relative; width:240px">\(image("Map.png"))\
+            \(dot("TOP: 25%;left:-5%", "<div>\(image("Dot.svg"))</div><div><a href='./Rome'>Rome</a></div>"))\
+            \(dot("position:absolute;top:50%;left:50%", image("Dot.svg")))\(dot("top:1%;left:1%", ""))\
+            \(dot("top:0;left:0", "Legend"))\(dot("top:9%;left:9%;display:none", "Hidden"))</div>
+            """
+        let blocks = try lead(map)
+        #expect(blocks.count == 2 && blocks[1] == .paragraph([.text("Legend")]))
+        guard case .media(let picture) = blocks[0] else { Issue.record("no picture"); return }
+        #expect(picture.fileTitle == "File:Map.png")
+        #expect(picture.marks.map(\.x) == [-0.05, 0.5] && picture.marks.map(\.y) == [0.25, 0.5])
+        #expect(picture.marks.map(\.label) == [[.link(.page(title: "Rome", anchor: nil), [.text("Rome")])], []])
+        #expect(picture.marks.allSatisfy { $0.symbols.map(\.fileTitle) == ["File:Dot.svg"] })
+        #expect(blocks.plainText == "Rome\nLegend")
+        #expect(try parse("<section>\(map)</section>").linkedPages(in: 0..<1) == ["Rome"])
+        // A picture that merely stands in such a box stays as it is.
+        #expect(try lead("<div style='position:relative'>\(image("Map.png"))<p>Text</p></div>").count == 2)
+    }
+
     @Test func spaceIsCollapsedAsInABrowser() throws {
         #expect(try lead("<p> One\n <b> two </b> three <br/> four\u{A0}five </p>") == [.paragraph([
             .text("One "), .strong([.text("two ")]), .text("three"), .lineBreak, .text("four\u{A0}five"),

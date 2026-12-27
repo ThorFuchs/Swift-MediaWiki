@@ -150,6 +150,8 @@ public struct Media: Sendable, Equatable, Codable {
     public var displayHeight: Int?
     public var alternativeText: String
     public var caption: [Inline]
+    /// What the article lays over the picture, such as the dots on a map. Empty for most.
+    public var marks: [MediaMark]
 
     /// Flags and other small signs that belong to the text rather than into a gallery.
     public var isIcon: Bool {
@@ -158,7 +160,7 @@ public struct Media: Sendable, Equatable, Codable {
     }
 
     public init(fileTitle: String, kind: Kind = .bitmap, previewURL: URL? = nil, originalWidth: Int? = nil, originalHeight: Int? = nil,
-                displayWidth: Int? = nil, displayHeight: Int? = nil, alternativeText: String = "", caption: [Inline] = []) {
+                displayWidth: Int? = nil, displayHeight: Int? = nil, alternativeText: String = "", caption: [Inline] = [], marks: [MediaMark] = []) {
         self.fileTitle = fileTitle
         self.kind = kind
         self.previewURL = previewURL
@@ -168,6 +170,30 @@ public struct Media: Sendable, Equatable, Codable {
         self.displayHeight = displayHeight
         self.alternativeText = alternativeText
         self.caption = caption
+        self.marks = marks
+    }
+}
+
+/// A point or an area on a picture, as shares of its width and height from the upper left corner.
+/// 0.5 and 0.5 is the middle. Below 0 and above 1 is outside of the picture.
+public struct MediaMark: Sendable, Equatable, Codable {
+    public var x: Double
+    public var y: Double
+    /// Zero for a point. For an area, ``x`` and ``y`` are its upper left corner.
+    public var width: Double
+    public var height: Double
+    /// What stands next to it, or else its tooltip. Empty if there is neither.
+    public var label: [Inline]
+    /// The files of the dot or sign, in the middle of a point. Has a size in ``Media/displayWidth``.
+    public var symbols: [Media]
+
+    public init(x: Double, y: Double, width: Double = 0, height: Double = 0, label: [Inline] = [], symbols: [Media] = []) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.label = label
+        self.symbols = symbols
     }
 }
 

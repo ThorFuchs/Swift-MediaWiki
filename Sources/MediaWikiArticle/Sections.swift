@@ -76,7 +76,7 @@ extension [Inline] {
             switch item {
             case .emphasis(let content), .strong(let content), .strikethrough(let content), .subscript(let content),
                  .superscript(let content), .link(_, let content): [item] + content.withNested
-            case .media(let media): [item] + media.caption.withNested
+            case .media(let media): [item] + media.lines.flatMap(\.withNested)
             case .text, .code, .reference, .formula, .lineBreak: [item]
             }
         }
@@ -93,8 +93,8 @@ extension [Block] {
             case .descriptions(let entries): entries.flatMap { $0.term.withNested + $0.details.flatMap(\.inlines) }
             case .quote(let blocks): blocks.inlines
             case .table(let table): table.caption.withNested + table.cells.flatMap(\.blocks.inlines)
-            case .media(let media): media.caption.withNested
-            case .gallery(let items): items.flatMap(\.caption.withNested)
+            case .media(let media): media.lines.flatMap(\.withNested)
+            case .gallery(let items): items.flatMap { $0.lines.flatMap(\.withNested) }
             case .preformatted, .references: []
             }
         }
