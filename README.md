@@ -1,6 +1,6 @@
 # Swift-MediaWiki
 
-Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fixed revision and takes it apart into a clean Swift model: outline, text with links, infobox, tables, pictures, formulas and references.
+Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fixed revision and takes it apart into a clean Swift model: outline, text with links, infobox, tables, pictures, formulas, references, categories and coordinates.
 
 > Private, below 1.0: a minor version may change the API. The package tests ran on Linux. On a Mac it is tested as part of CardDocs.
 
@@ -37,6 +37,8 @@ let original = page.response
 let article = try page.article()
 article.sections.map(\.title)
 article.infoboxes.first?.rows
+article.categories
+article.coordinates?.latitude
 
 let files = try await client.fileInfo(article.media.map(\.media.fileTitle), width: 1280)
 ```
@@ -61,9 +63,11 @@ Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia(
 
 ## What to know
 
-- **The original is the truth.** The model is derived and can be built again when the parser gets better.
+- **The original is the truth.** The model is derived and can be built again when the parser gets better. An encoded `Article` may not decode with another version of this package.
 - **Nothing is made up.** An article without an infobox has none. A file without a known author has `nil`.
 - **Nothing vanishes silently.** `Article.omitted` counts what the parser met and has no form for, such as timelines that the wiki draws. Navigation, edit links and hidden helpers are left out on purpose.
+- **Categories** come complete, with those a wiki only uses for upkeep and hides from readers. The page doesn't tell them apart.
+- **Coordinates** are those of the subject, read from the link to GeoHack that the article marks as its own, on earth or another body. Tried with real articles in German only. A wiki that marks them differently gives `nil`.
 - **Formulas** carry the TeX of their authors. `\begin{align}` may stand in a line of text, but many renderers want display mode for it.
 - **`plainText`** is meant for search. Superscripts lose their position there, so 10¹⁵ reads 1015.
 - **HTML versions** 2.x are read. Another version is a clear error, and the original can still be kept.

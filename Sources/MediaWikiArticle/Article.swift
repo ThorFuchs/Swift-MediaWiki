@@ -15,9 +15,22 @@ public struct Article: Sendable, Equatable, Codable {
     public var references: [Reference]
     /// Every file once, in reading order, infobox included.
     public var media: [MediaUse]
+    /// Every category once, in the order of the page, with its namespace, such as `Kategorie:Turm in Paris`.
+    /// Includes those that only serve upkeep. The page doesn't tell which ones a wiki hides.
+    public var categories: [String]
+    /// Where the subject of the article is, if the article says so. Other places it mentions stay links in the text.
+    public var coordinates: Coordinates?
     /// What the parser met and could not represent, by element name. Empty means nothing was left out
     /// except navigation, hidden helpers and maintenance marks.
     public var omitted: [String: Int]
+}
+
+/// A position in decimal degrees. South and west are negative.
+public struct Coordinates: Sendable, Hashable, Codable {
+    public var latitude: Double
+    public var longitude: Double
+    /// The celestial body in lower case, as the article names it: `earth` unless it says otherwise, such as `moon`.
+    public var globe: String
 }
 
 /// A section. Sections are a flat list; ``level`` gives the outline.

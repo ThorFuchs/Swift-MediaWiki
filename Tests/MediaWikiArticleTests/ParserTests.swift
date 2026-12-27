@@ -50,6 +50,43 @@ private func lead(_ body: String) throws -> [Block] {
         #expect(article.references(in: 2..<3).map(\.content.plainText) == ["First"])
     }
 
+    @Test func categoriesAreNamedOnceWithoutTheirSortingKey() throws {
+        let article = try parse("""
+            <section><p>Lead<link rel="mw:PageProp/Category" href="./Category:Towers_in_%C3%84gypten#Own%20page"/></p>\
+            <link rel="mw:PageProp/Category" href="./Category:Why%3F"/>\
+            <link rel="mw:PageProp/Category" href="./Category:Towers_in_Ägypten"/></section>
+            """)
+        #expect(article.categories == ["Category:Towers in Ägypten", "Category:Why?"])
+        #expect(article.plainText == "Lead" && article.omitted.isEmpty)
+    }
+
+    @Test(arguments: [
+        ("48.858222_N_2.2945_E_dim:250_type:building", 48.858222, 2.2945, "earth"),
+        ("33_51_24_S_151_12_54_E_region:AU", -33.856667, 151.215, "earth"),
+        ("22_54_S_43_12_W_", -22.9, -43.2, "earth"),
+        ("43.31_S_11.36_W_globe:Moon_type:landmark", -43.31, -11.36, "moon"),
+        ("18.65_N_226.2_E_globe:mars", 18.65, 226.2, "mars"),
+        ("-3.5;-60.25_type:city", -3.5, -60.25, "earth"),
+    ])
+    func coordinatesAreReadFromTheirLink(_ params: String, latitude: Double, longitude: Double, globe: String) throws {
+        let link = "https://geohack.toolforge.org/geohack.php?pagename=X&amp;params=\(params)&amp;title=Y"
+        let article = try parse("<section><p><span id='coordinates'><a href='./Geo'>Coordinates</a>: <a href='\(link)'>x</a></span></p></section>")
+        let found = try #require(article.coordinates)
+        #expect(abs(found.latitude - latitude) < 0.000_001 && abs(found.longitude - longitude) < 0.000_001)
+        #expect(found.globe == globe && article.omitted.isEmpty)
+    }
+
+    @Test(arguments: ["", "N_E", "91_N_2_E", "48_70_N_2_E", "nan;2", "48.8_N", "x_N_2_E", "1_2_3_4_N_2_E"])
+    func unreadableCoordinatesAreCountedNotGuessed(_ params: String) throws {
+        let article = try parse("<section><p><span id='coordinates'><a href='//geohack.toolforge.org/geohack.php?params=\(params)'>x</a></span></p></section>")
+        #expect(article.coordinates == nil && article.omitted == ["coordinates": 1])
+    }
+
+    @Test func otherPlacesInTheTextAreNotTheArticle() throws {
+        let article = try parse("<section><p><a href='https://geohack.toolforge.org/geohack.php?params=1_N_2_E'>x</a></p></section>")
+        #expect(article.coordinates == nil && article.omitted.isEmpty)
+    }
+
     @Test func spaceIsCollapsedAsInABrowser() throws {
         #expect(try lead("<p> One\n <b> two </b> three <br/> four\u{A0}five </p>") == [.paragraph([
             .text("One "), .strong([.text("two ")]), .text("three"), .lineBreak, .text("four\u{A0}five"),
