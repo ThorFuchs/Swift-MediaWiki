@@ -181,7 +181,10 @@ extension Table {
         func line(_ text: String) -> [Inline] { text.isEmpty ? [] : [.text(text)] }
         var table = self
         table.caption = line(caption.plainText)
-        for index in cells.indices { table.cells[index].blocks = [.paragraph(line(cells[index].blocks.plainText))] }
+        for index in cells.indices {
+            table.cells[index].blocks = [.paragraph(line(cells[index].blocks.plainText))]
+            table.cells[index].color = nil
+        }
         return table
     }
 }

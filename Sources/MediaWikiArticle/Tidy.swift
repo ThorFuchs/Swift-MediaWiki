@@ -41,7 +41,7 @@ extension [Inline] {
                 if result.isEmpty { state.afterSpace = true; continue }
                 result.append(.lineBreak)
                 state.afterSpace = true
-            case .code, .reference, .formula, .media:
+            case .code, .reference, .formula, .media, .color:
                 result.append(item)
                 state.afterSpace = false
             }
@@ -147,10 +147,11 @@ extension [Block] {
 }
 
 extension [Inline] {
+    /// The line without pictures and fields of color.
     var withoutMedia: [Inline] {
         compactMap { item in
             switch item {
-            case .media: nil
+            case .media, .color: nil
             case .link(let target, let content): content.withoutMedia.isEmpty ? nil : .link(target, content.withoutMedia)
             default: item
             }

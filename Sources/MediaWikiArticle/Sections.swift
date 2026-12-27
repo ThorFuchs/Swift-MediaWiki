@@ -77,7 +77,7 @@ extension [Inline] {
             case .emphasis(let content), .strong(let content), .strikethrough(let content), .subscript(let content),
                  .superscript(let content), .link(_, let content): [item] + content.withNested
             case .media(let media): [item] + media.lines.flatMap(\.withNested)
-            case .text, .code, .reference, .formula, .lineBreak: [item]
+            case .text, .code, .reference, .formula, .color, .lineBreak: [item]
             }
         }
     }

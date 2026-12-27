@@ -175,6 +175,27 @@ private func lead(_ body: String) throws -> [Block] {
         }
     }
 
+    /// The legend is built like the one of the parliament in the infobox of Berlin in German, revision 273158365.
+    @Test func colorsWithAMeaning() throws {
+        let red = RGBColor(red: 0xE3, green: 0, blue: 0x0F)
+        #expect(try lead("""
+            <ul><li><span style="border-left: 1.2em solid; border-left-color: #E3000F; margin-right: 0.4em" title="Farbe #E3000F">\
+            <span typeof="mw:Entity">\u{FEFF}</span></span><a href="./SPD">SPD</a>: 21</li>\
+            <li><span class="legend-color" style="background-color:#E3000F; color:white;">&nbsp;</span> Labour</li></ul>
+            """) == [.list(ordered: false, items: [
+                [.paragraph([.color(red), .link(.page(title: "SPD", anchor: nil), [.text("SPD")]), .text(": 21")])],
+                [.paragraph([.color(red), .text(" Labour")])],
+            ])])
+        // Color behind words is only type.
+        #expect(try lead("<p><span style='background:#E3000F'>Word</span></p>") == [.paragraph([.text("Word")])])
+        let article = try parse("""
+            <section><table><tr><td style="background:#E3000F;width:3px"></td><td>SPD</td></tr><tr><td bgcolor="#E3000F"></td>\
+            <td style="background:transparent">SPD</td></tr></table></section>
+            """)
+        guard case .table(let table) = article.sections[0].blocks.first else { Issue.record("no table"); return }
+        #expect(table.cells.map(\.color) == [red, nil, red, nil])
+    }
+
     @Test func colorsAreReadAsNumbers() {
         #expect(RGBColor(css: "#BE3075") == RGBColor(red: 0xBE, green: 0x30, blue: 0x75) && RGBColor(css: "Navy") == RGBColor(red: 0, green: 0, blue: 128))
         for text in ["", "#", "#12", "#12345678", "#+12345", "#zzz", "transparent", "inherit", "var(--a,#fff)"] { #expect(RGBColor(css: text) == nil) }

@@ -112,6 +112,8 @@ public indirect enum Inline: Sendable, Equatable, Codable {
     case reference(id: String, mark: String)
     case formula(Formula)
     case media(Media)
+    /// A small field of color without text, such as in front of an entry of a legend.
+    case color(RGBColor)
     case lineBreak
 }
 
@@ -253,14 +255,18 @@ public struct Table: Sendable, Equatable, Codable {
         public var row, column, rowSpan, columnSpan: Int
         public var isHeader: Bool
         public var blocks: [Block]
+        /// The background that the article gives this very cell. It can carry a meaning, such as the color of a party.
+        /// Colors of whole rows are not here.
+        public var color: RGBColor?
 
-        public init(row: Int, column: Int, rowSpan: Int = 1, columnSpan: Int = 1, isHeader: Bool = false, blocks: [Block]) {
+        public init(row: Int, column: Int, rowSpan: Int = 1, columnSpan: Int = 1, isHeader: Bool = false, blocks: [Block], color: RGBColor? = nil) {
             self.row = row
             self.column = column
             self.rowSpan = rowSpan
             self.columnSpan = columnSpan
             self.isHeader = isHeader
             self.blocks = blocks
+            self.color = color
         }
     }
     public var caption: [Inline]

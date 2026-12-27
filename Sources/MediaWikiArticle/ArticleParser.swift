@@ -251,7 +251,7 @@ struct ArticleParser {
         var cells: [Table.Cell] = []
         for cell in grid.cells {
             cells.append(Table.Cell(row: cell.row, column: cell.column, rowSpan: cell.rowSpan, columnSpan: cell.columnSpan,
-                                    isHeader: cell.isHeader, blocks: try blocks(children(cell.element.node))))
+                                    isHeader: cell.isHeader, blocks: try blocks(children(cell.element.node)), color: try color(cell.element)))
         }
         guard cells.contains(where: { !$0.blocks.isEmpty }) else { return nil }
         let title = try grid.caption.map { try inlines(children($0.node)).tidy } ?? []
@@ -268,7 +268,7 @@ struct ArticleParser {
             if try cell.element.parent.map({ try isSkipped($0) }) ?? false { continue }
             if try isSkipped(cell.element) { continue }
             cells.append((Table.Cell(row: cell.row, column: cell.column, rowSpan: cell.rowSpan, columnSpan: cell.columnSpan,
-                                     isHeader: cell.isHeader, blocks: try blocks(children(cell.element.node))),
+                                     isHeader: cell.isHeader, blocks: try blocks(children(cell.element.node)), color: try color(cell.element)),
                           try styles(cell.element)["font-weight"] == "bold"))
         }
         box.grid.cells = cells.map(\.cell)
@@ -349,6 +349,8 @@ struct ArticleParser {
             let content = try content()
             guard let target = try target(element), !content.isEmpty else { return content }
             return [.link(target, content)]
+        case "span" where try isColorField(element):
+            return try color(element).map { [.color($0)] } ?? []
         case "img", "video", "audio":
             return try media(element).map { [.media($0)] } ?? []
         case _ where try isBlock(element):
@@ -489,7 +491,7 @@ struct ArticleParser {
             else { omitted = before; return nil }
             let picture = content.first.flatMap(Self.onlyPicture)
             guard content.count == (picture == nil ? 0 : 1) else { omitted = before; return nil }
-            let color = (style["background-color"] ?? style["background"]).flatMap(RGBColor.init(css:))
+            let color = try color(part)
             if picture == nil, color == nil { continue }
             drawing.parts.append(.init(x: x / width, y: y / height, width: partWidth / width, height: partHeight / height,
                                        color: color, picture: picture))
@@ -508,6 +510,21 @@ struct ArticleParser {
             return picture
         default: return nil
         }
+    }
+
+    /// The background of an element, or else its left border, which some legends use as a field of color.
+    private func color(_ element: HTMLElement) throws -> RGBColor? {
+        let styles = try styles(element)
+        if let color = styles["background-color"] ?? styles["background"] { return RGBColor(css: color) }
+        if element.tagName == "span" { return styles["border-left-color"].flatMap(RGBColor.init(css:)) }
+        return try element.attribute("bgcolor").flatMap(RGBColor.init(css:))
+    }
+
+    /// A colored part of a line with nothing to read in it but space.
+    private func isColorField(_ element: HTMLElement) throws -> Bool {
+        guard try color(element) != nil, try styles(element)["position"] != "absolute",
+              try element.select("img, video, audio, math").isEmpty else { return false }
+        return try rawText(element.node).unicodeScalars.allSatisfy { $0.properties.isWhitespace || $0 == "\u{FEFF}" || $0 == "\u{200B}" }
     }
 
     private func styles(_ element: HTMLElement) throws -> [String: String] {

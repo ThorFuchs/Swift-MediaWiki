@@ -190,6 +190,13 @@ enum Sample: String, CaseIterable, Sendable {
         #expect(categories.count == count && categories.contains(one))
     }
 
+    /// The article on Jupiter shows its four largest moons in a legend.
+    @Test func colorsOfTheMoons() throws {
+        let colors = try Sample.jupiter.article().allInlines.compactMap { if case .color(let color) = $0 { color } else { nil } }
+        #expect(colors.count == 4 && Set(colors).count == 4)
+        #expect(try Sample.eiffelturm.article().allInlines.allSatisfy { if case .color = $0 { false } else { true } })
+    }
+
     @Test func onlyTheTowerHasAPlace() throws {
         #expect(try Sample.eiffelturm.article().coordinates == Coordinates(latitude: 48.858222, longitude: 2.2945, globe: "earth"))
         for sample in [Sample.einstein, .pythagoras, .jupiter] { #expect(try sample.article().coordinates == nil) }
