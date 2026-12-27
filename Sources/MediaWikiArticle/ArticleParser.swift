@@ -344,6 +344,10 @@ struct ArticleParser {
         switch element.tagName {
         case "br": return [.lineBreak]
         case "b", "strong": return [.strong(try content())]
+        // Wikipedia in English sets a whole reference in this and shows it upright, with the title marked on its own.
+        // Wikipedia in German sets only the title in it.
+        case "cite" where try classes(element).contains("citation")
+            || (element.attribute("style") ?? "").replacing(" ", with: "").contains("font-style:normal"): return try content()
         case "i", "em", "cite", "dfn", "var": return [.emphasis(try content())]
         case "s", "del", "strike": return [.strikethrough(try content())]
         case "sub": return [.subscript(try content())]

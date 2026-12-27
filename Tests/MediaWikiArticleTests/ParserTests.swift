@@ -87,6 +87,12 @@ private func lead(_ body: String) throws -> [Block] {
         #expect(article.coordinates == nil && article.omitted.isEmpty)
     }
 
+    @Test func onlyTheTitleOfACitationIsItalic() throws {
+        #expect(try lead("<p><cite class='citation book cs1'>Doe: <i>Title</i>. 2001</cite> <cite style='font-style:italic'>Work</cite> <cite style='font-style: normal'>Site</cite></p>") == [.paragraph([
+            .text("Doe: "), .emphasis([.text("Title")]), .text(". 2001 "), .emphasis([.text("Work")]), .text(" Site"),
+        ])])
+    }
+
     @Test func spaceIsCollapsedAsInABrowser() throws {
         #expect(try lead("<p> One\n <b> two </b> three <br/> four\u{A0}five </p>") == [.paragraph([
             .text("One "), .strong([.text("two ")]), .text("three"), .lineBreak, .text("four\u{A0}five"),
