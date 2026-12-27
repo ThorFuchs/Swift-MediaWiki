@@ -7,6 +7,9 @@ Responses of `/w/rest.php/v1/page/{title}/with_html`, loaded on 27 December 2026
 | `de_Eiffelturm.json` | Eiffelturm | [273119029](https://de.wikipedia.org/w/index.php?oldid=273119029) | [Authors](https://de.wikipedia.org/w/index.php?title=Eiffelturm&action=history) |
 | `de_Einstein.json` | Albert Einstein | [273322656](https://de.wikipedia.org/w/index.php?oldid=273322656) | [Authors](https://de.wikipedia.org/w/index.php?title=Albert_Einstein&action=history) |
 | `de_Pythagoras.json` | Satz des Pythagoras | [273056186](https://de.wikipedia.org/w/index.php?oldid=273056186) | [Authors](https://de.wikipedia.org/w/index.php?title=Satz_des_Pythagoras&action=history) |
+| `de_Eisenoxid_263042393.json` | Eisenoxid, an older revision | [263042393](https://de.wikipedia.org/w/index.php?oldid=263042393) | [Authors](https://de.wikipedia.org/w/index.php?title=Eisenoxid&action=history) |
 | `en_Jupiter.json` | Jupiter | [1392275269](https://en.wikipedia.org/w/index.php?oldid=1392275269) | [Authors](https://en.wikipedia.org/w/index.php?title=Jupiter&action=history) |
 
-`../../MediaWikiClientTests/search.json` is a complete answer of the search. `files.json` holds three entries of a longer answer about files, shortened to the fields that are read.
+`de_Eisenoxid_263042393.json` is the answer of `/w/rest.php/v1/revision/{id}/with_html`, without the name and comment of the editor.
+
+`../../MediaWikiClientTests/search.json` is a complete answer of the search. `files.json` holds three entries of a longer answer about files, shortened to the fields that are read. `revisions.json` is a complete answer about the history of Eisenoxid.

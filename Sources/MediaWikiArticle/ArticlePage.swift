@@ -52,9 +52,15 @@ public struct ArticleSource: Sendable, Equatable, Codable {
     public var permanentURL: URL? {
         URL(string: "https://\(wiki.host)/w/index.php?oldid=\(revisionID)")
     }
+
+    /// The list of everyone who worked on the article. Name it with the licence when text is reused.
+    public var historyURL: URL? {
+        URL(string: "https://\(wiki.host)/w/index.php?curid=\(pageID)&action=history")
+    }
 }
 
-/// The response of `/w/rest.php/v1/page/{title}/with_html`, read but not yet taken apart.
+/// The response of `/w/rest.php/v1/page/{title}/with_html` or `/w/rest.php/v1/revision/{id}/with_html`,
+/// read but not yet taken apart.
 public struct ArticlePage: Sendable, Equatable {
     /// The response, byte for byte. This is the original to keep.
     public let response: Data
@@ -63,22 +69,37 @@ public struct ArticlePage: Sendable, Equatable {
 
     /// Reads a response that was just loaded or that was kept earlier.
     public init(response: Data, wiki: Wiki) throws(ArticleError) {
-        struct Page: Decodable {
-            struct Revision: Decodable { let id: Int; let timestamp: String }
-            struct License: Decodable { let url: String; let title: String }
-            let id: Int, key: String, title: String, latest: Revision, license: License
-            let content_model: String, html: String
+        struct License: Decodable { let url: String; let title: String }
+        struct Content: Decodable { let id: Int, license: License, content_model: String, html: String }
+        /// What only the answer for a page has. There `id` is the page.
+        struct Current: Decodable {
+            struct Latest: Decodable { let id: Int; let timestamp: String }
+            let key: String, title: String, latest: Latest
         }
-        let page: Page
-        do { page = try JSONDecoder().decode(Page.self, from: response) } catch { throw .malformedResponse }
-        guard page.content_model == "wikitext" else { throw .unsupportedContent(page.content_model) }
+        /// What only the answer for a revision has. There `id` is the revision.
+        struct Fixed: Decodable {
+            struct Page: Decodable { let id: Int; let key: String; let title: String }
+            let page: Page, timestamp: String
+        }
+        let decoder = JSONDecoder()
+        guard let content = try? decoder.decode(Content.self, from: response) else { throw .malformedResponse }
+        let license = content.license.url.hasPrefix("//") ? "https:" + content.license.url : content.license.url
+        func source(title: String, key: String, page: Int, revision: Int, revisedAt: String) -> ArticleSource {
+            ArticleSource(
+                wiki: wiki, title: title, key: key, pageID: page, revisionID: revision, revisedAt: revisedAt,
+                licenseTitle: content.license.title,
+                licenseURL: URL(string: license).flatMap { ["https", "http"].contains($0.scheme) ? $0 : nil })
+        }
+        if let current = try? decoder.decode(Current.self, from: response) {
+            self.source = source(title: current.title, key: current.key, page: content.id, revision: current.latest.id,
+                                 revisedAt: current.latest.timestamp)
+        } else if let fixed = try? decoder.decode(Fixed.self, from: response) {
+            self.source = source(title: fixed.page.title, key: fixed.page.key, page: fixed.page.id, revision: content.id,
+                                 revisedAt: fixed.timestamp)
+        } else { throw .malformedResponse }
+        guard content.content_model == "wikitext" else { throw .unsupportedContent(content.content_model) }
         self.response = response
-        html = page.html
-        let license = page.license.url.hasPrefix("//") ? "https:" + page.license.url : page.license.url
-        source = ArticleSource(
-            wiki: wiki, title: page.title, key: page.key, pageID: page.id, revisionID: page.latest.id,
-            revisedAt: page.latest.timestamp, licenseTitle: page.license.title,
-            licenseURL: URL(string: license).flatMap { ["https", "http"].contains($0.scheme) ? $0 : nil })
+        html = content.html
     }
 
     /// Takes the article apart.

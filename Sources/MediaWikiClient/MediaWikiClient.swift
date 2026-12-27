@@ -36,21 +36,32 @@ public struct MediaWikiClient: Sendable {
 
     /// Pages whose title begins like the text.
     public func search(_ text: String, limit: Int = 10) async throws -> [SearchResult] {
+        try await search("title", text, limit: limit)
+    }
+
+    /// Pages that contain the words, in title or text, best match first. ``SearchResult/excerpt`` shows where.
+    public func searchText(_ text: String, limit: Int = 10) async throws -> [SearchResult] {
+        try await search("page", text, limit: limit)
+    }
+
+    private func search(_ kind: String, _ text: String, limit: Int) async throws -> [SearchResult] {
         struct Results: Decodable {
             struct Thumbnail: Decodable { let url: String }
             struct Page: Decodable {
                 let id: Int, key: String, title: String
-                let description: String?, matched_title: String?, thumbnail: Thumbnail?
+                let description: String?, matched_title: String?, thumbnail: Thumbnail?, excerpt: String?
             }
             let pages: [Page]
         }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return [] }
-        let url = try address("/w/rest.php/v1/search/title", ["q": text, "limit": String(min(max(limit, 1), 100))])
+        let url = try address("/w/rest.php/v1/search/\(kind)", ["q": text, "limit": String(min(max(limit, 1), 100))])
         let results = try decode(Results.self, from: await load(url, maximumBytes: 2_000_000))
         return results.pages.map { page in
             SearchResult(pageID: page.id, title: page.title, key: page.key, description: page.description,
-                         matchedTitle: page.matched_title, thumbnailURL: page.thumbnail.flatMap { Self.url($0.url) })
+                         matchedTitle: page.matched_title, thumbnailURL: page.thumbnail.flatMap { Self.url($0.url) },
+                         // In a title search this only repeats the title.
+                         excerpt: kind == "page" ? page.excerpt.flatMap(plainText(ofHTML:)) : nil)
         }
     }
 
@@ -84,6 +95,41 @@ public struct MediaWikiClient: Sendable {
         guard !key.isEmpty, let segment = key.replacing(" ", with: "_").addingPercentEncoding(withAllowedCharacters: Self.unreserved),
               segment != ".", segment != ".." else { throw WikiError.notFound }
         return try await page(path: "/w/rest.php/v1/page/\(segment)/with_html")
+    }
+
+    /// One fixed revision of a page, such as an older one from ``revisions(pageID:limit:continuing:)``.
+    /// Fails with ``WikiError/unexpectedResponse`` if the revision belongs to another page.
+    public func page(revision: Int, pageID: Int) async throws -> ArticlePage {
+        guard revision > 0 else { throw WikiError.notFound }
+        let page = try await page(path: "/w/rest.php/v1/revision/\(revision)/with_html")
+        guard page.source.revisionID == revision, page.source.pageID == pageID else { throw WikiError.unexpectedResponse }
+        return page
+    }
+
+    /// Saved versions of a page, newest first. Asks by page number, so a renamed page keeps its history.
+    /// - Parameter continuation: ``RevisionList/continuation`` of the part before, for older versions.
+    public func revisions(pageID: Int, limit: Int = 20, continuing continuation: String? = nil) async throws -> RevisionList {
+        struct Answer: Decodable {
+            struct Entry: Decodable { let revid: Int, parentid: Int?, timestamp: String, size: Int?, minor: Bool? }
+            struct Page: Decodable { let pageid: Int?, title: String?, missing: Bool?, revisions: [Entry]? }
+            struct Query: Decodable { let pages: [Page]? }
+            struct More: Decodable { let rvcontinue: String? }
+            let query: Query?, `continue`: More?
+        }
+        guard pageID > 0 else { throw WikiError.notFound }
+        var items = [
+            "action": "query", "format": "json", "formatversion": "2", "pageids": String(pageID), "prop": "revisions",
+            "rvprop": "ids|timestamp|size|flags", "rvlimit": String(min(max(limit, 1), 50)),
+        ]
+        items["rvcontinue"] = continuation
+        let answer = try decode(Answer.self, from: await load(try address("/w/api.php", items), maximumBytes: 2_000_000))
+        guard let page = answer.query?.pages?.first else { throw WikiError.unexpectedResponse }
+        if page.missing == true { throw WikiError.notFound }
+        guard page.pageid == pageID, let title = page.title, let entries = page.revisions else { throw WikiError.unexpectedResponse }
+        return RevisionList(pageID: pageID, title: title, revisions: entries.map {
+            Revision(id: $0.revid, parentID: $0.parentid.flatMap { $0 > 0 ? $0 : nil }, savedAt: $0.timestamp,
+                     byteCount: $0.size, isMinor: $0.minor ?? false)
+        }, continuation: answer.continue?.rvcontinue)
     }
 
     private func page(path: String) async throws -> ArticlePage {
