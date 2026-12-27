@@ -2,12 +2,25 @@
 
 extension [Inline] {
     /// White space as a browser shows it: runs become one space, none at the edges or around line breaks,
-    /// neighbouring texts are joined and empty parts are gone.
+    /// neighbouring texts are joined and empty parts are gone. So are byte order marks, which some templates use as filling,
+    /// and a line of nothing but places for a line break and protected spaces.
     var tidy: [Inline] {
         var state = Spacing()
         var result = collapsed(&state)
         result.trimEnd()
-        return result
+        return result.isInvisible ? [] : result
+    }
+
+    private var isInvisible: Bool {
+        allSatisfy { item in
+            switch item {
+            case .text(let text): text.unicodeScalars.allSatisfy { $0 == "\u{200B}" || $0 == "\u{A0}" || $0 == " " }
+            case .emphasis(let content), .strong(let content), .strikethrough(let content), .subscript(let content),
+                 .superscript(let content), .link(_, let content): content.isInvisible
+            case .lineBreak: true
+            case .code, .reference, .formula, .media, .color: false
+            }
+        }
     }
 
     private struct Spacing { var afterSpace = true }
@@ -22,7 +35,7 @@ extension [Inline] {
             switch item {
             case .text(let text):
                 var kept = ""
-                for scalar in text.unicodeScalars {
+                for scalar in text.unicodeScalars where scalar != "\u{FEFF}" {
                     if scalar == " " || scalar == "\n" || scalar == "\t" || scalar == "\r" {
                         if !state.afterSpace { kept.unicodeScalars.append(" "); state.afterSpace = true }
                     } else { kept.unicodeScalars.append(scalar); state.afterSpace = false }
@@ -117,7 +130,7 @@ extension [Block] {
             case .media(let media): media.withNested
             case .drawing(let drawing): drawing.parts.compactMap(\.picture)
             case .gallery(let items): items.flatMap(\.withNested)
-            case .preformatted, .diagram, .chart, .references: []
+            case .preformatted, .diagram, .chart, .mapFrame, .references: []
             }
         }
     }
