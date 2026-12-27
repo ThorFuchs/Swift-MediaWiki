@@ -13,7 +13,7 @@ extension Inline {
              .subscript(let content), .superscript(let content), .link(_, let content): content.plainText
         case .formula(let formula): formula.source
         case .lineBreak: "\n"
-        case .reference, .media: ""
+        case .reference, .media, .color: ""
         }
     }
 }
@@ -36,7 +36,7 @@ extension Block {
             ([table.caption.plainText] + table.cells.map(\.blocks.plainText)).filter { !$0.isEmpty }.joined(separator: "\n")
         case .media(let media): media.lines.map(\.plainText).filter { !$0.isEmpty }.joined(separator: "\n")
         case .gallery(let items): items.map(\.caption.plainText).filter { !$0.isEmpty }.joined(separator: "\n")
-        case .references: ""
+        case .drawing, .references: ""
         }
     }
 }

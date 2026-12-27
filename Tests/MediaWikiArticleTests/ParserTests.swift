@@ -116,6 +116,118 @@ private func lead(_ body: String) throws -> [Block] {
         #expect(try lead("<div style='position:relative'>\(image("Map.png"))<p>Text</p></div>").count == 2)
     }
 
+    /// Built like the map of Berlin in English: the picture leads to a larger map and has a button on it.
+    @Test func marksOnAPictureInsideALink() throws {
+        func image(_ name: String) -> String { "<span typeof='mw:File'><span><img resource='./File:\(name)' src='//x.org/a'/></span></span>" }
+        let article = try parse("""
+            <section><div class="locmap"><div style="position:relative;width:250px">\
+            <a class="mw-kartographer-maplink" href="./Special:Map/5/52/13/en">\(image("Map.svg"))\
+            <div role="button" class="cdx-button" style="position:absolute;top:10px;left:10px">\(image("Icon.svg"))</div></a>\
+            <div style="position:absolute;top:26%;left:80%">\(image("Dot.svg"))<div>Berlin</div></div>\
+            <div style="position:absolute;right:0;bottom:0"><a href="./File:Map.svg">Map credit</a></div></div></div></section>
+            """)
+        let blocks = article.sections[0].blocks
+        guard case .media(let picture) = blocks.first else { Issue.record("no picture"); return }
+        #expect(picture.fileTitle == "File:Map.svg" && picture.marks.count == 1)
+        #expect(picture.marks.first?.x == 0.8 && picture.marks.first?.y == 0.26)
+        #expect(picture.marks.first?.label == [.text("Berlin")])
+        #expect(blocks.count == 2 && blocks.last?.plainText == "Map credit")
+        #expect(!blocks.media.contains { $0.fileTitle == "File:Icon.svg" } && article.omitted.isEmpty)
+        #expect(try lead("<p><a role='button'>/dʒ/</a></p>").plainText == "/dʒ/")
+    }
+
+    /// Built like the kit in the infobox of FC Bayern in German.
+    @Test func aKitIsOneDrawing() throws {
+        func part(_ x: Int, _ y: Int, _ width: Int, _ height: Int, _ more: String, _ file: String) -> String {
+            """
+            <div style="position: absolute; left: \(x)\(x == 0 ? "" : "px"); top: \(y)px; width: \(width)px; height: \(height)px;\(more)">\
+            <span typeof="mw:File"><span><img resource="./Datei:\(file)" src="//x.org/a" width="\(width)" height="\(height)"/></span></span></div>
+
+            """
+        }
+        func kit(_ parts: String) -> String {
+            """
+            <div style="width: 100px; margin: 0 auto;">
+            <div style="position: relative; left: 0; top: 0; width: 100px; height: 135px;">
+            \(parts)</div></div>
+            """
+        }
+        let red = " background: #FF0000; color:inherit;"
+        let body = part(31, 0, 38, 59, red, "Kit_body.png"), socks = part(0, 95, 100, 40, " background-color:#FFF", "Kit_socks.svg")
+        func cell(_ kit: String) -> String { "<section><table><tr><td>\(kit)Home</td></tr></table></section>" }
+        let article = try parse(cell(kit(body + part(31, 0, 38, 59, "", "Kit_body.svg") + socks)))
+        guard case .table(let table) = article.sections[0].blocks.first, let blocks = table.cells.first?.blocks,
+              case .drawing(let drawing) = blocks.first else { Issue.record("no drawing"); return }
+        #expect(blocks.count == 2 && blocks.plainText == "Home")
+        #expect(drawing.displayWidth == 100 && drawing.displayHeight == 135)
+        #expect(drawing.parts.map(\.picture?.fileTitle) == ["Datei:Kit body.png", "Datei:Kit body.svg", "Datei:Kit socks.svg"])
+        #expect(drawing.parts.map(\.color) == [RGBColor(red: 255, green: 0, blue: 0), nil, RGBColor(red: 255, green: 255, blue: 255)])
+        let first = drawing.parts[0], last = drawing.parts[2]
+        #expect(first.x == 0.31 && first.y == 0 && first.width == 0.38 && first.height == 59.0 / 135)
+        #expect(last.x == 0 && last.y == 95.0 / 135 && last.width == 1)
+        // The files are still found, and another color is a change.
+        #expect(article.media.count == 3)
+        let blue = try parse(cell(kit(body.replacing("#FF0000", with: "blue") + part(31, 0, 38, 59, "", "Kit_body.svg") + socks)))
+        #expect(article.changes(to: blue).pairs.map(\.changes) == [Set([SectionChange.media])])
+        // With text or a turned part it stays what it was.
+        for other in [body + socks + "Text", body + socks.replacing("top:", with: "transform:rotate(9deg);top:"), body] {
+            #expect(try lead(kit(other)).allSatisfy { if case .drawing = $0 { false } else { true } })
+        }
+    }
+
+    /// The legend is built like the one of the parliament in the infobox of Berlin in German, revision 273158365.
+    @Test func colorsWithAMeaning() throws {
+        let red = RGBColor(red: 0xE3, green: 0, blue: 0x0F)
+        #expect(try lead("""
+            <ul><li><span style="border-left: 1.2em solid; border-left-color: #E3000F; margin-right: 0.4em" title="Farbe #E3000F">\
+            <span typeof="mw:Entity">\u{FEFF}</span></span><a href="./SPD">SPD</a>: 21</li>\
+            <li><span class="legend-color" style="background-color:#E3000F; color:white;">&nbsp;</span> Labour</li></ul>
+            """) == [.list(ordered: false, items: [
+                [.paragraph([.color(red), .link(.page(title: "SPD", anchor: nil), [.text("SPD")]), .text(": 21")])],
+                [.paragraph([.color(red), .text(" Labour")])],
+            ])])
+        // Color behind words is only type.
+        #expect(try lead("<p><span style='background:#E3000F'>Word</span></p>") == [.paragraph([.text("Word")])])
+        let article = try parse("""
+            <section><table><tr><td style="background:#E3000F;width:3px"></td><td>SPD</td></tr><tr><td bgcolor="#E3000F"></td>\
+            <td style="background:transparent">SPD</td></tr></table></section>
+            """)
+        guard case .table(let table) = article.sections[0].blocks.first else { Issue.record("no table"); return }
+        #expect(table.cells.map(\.color) == [red, nil, red, nil])
+    }
+
+    @Test func colorsAreReadAsNumbers() {
+        #expect(RGBColor(css: "#BE3075") == RGBColor(red: 0xBE, green: 0x30, blue: 0x75) && RGBColor(css: "Navy") == RGBColor(red: 0, green: 0, blue: 128))
+        for text in ["", "#", "#12", "#12345678", "#+12345", "#zzz", "transparent", "inherit", "var(--a,#fff)"] { #expect(RGBColor(css: text) == nil) }
+    }
+
+    /// Built like the infobox of Berlin in German, revision 273158365: flag and coat of arms on the left, a map on the right.
+    @Test func infoboxKnowsWhatStandsBelowAPicture() throws {
+        func image(_ name: String) -> String { "<figure typeof='mw:File'><a href='./X'><img resource='./File:\(name)' src='//x.org/a'/></a><figcaption>Tip</figcaption></figure>" }
+        let article = try parse("""
+            <section><table class="wikitable infobox"><tbody><tr><th colspan="2">Berlin</th></tr>\
+            <tr><td>\(image("Flag.svg"))</td><td rowspan="4">\(image("Map.svg"))</td></tr>\
+            <tr><td><a href="./Flag">Flag line</a></td></tr><tr style="display:none"><td>Hidden</td></tr>\
+            <tr><td>\(image("Arms.svg"))</td></tr><tr><td>Arms line</td></tr><tr><th colspan="2">Basics</th></tr>\
+            <tr><td colspan="2"><table><tr><td>Area:</td><td>1</td></tr><tr><td>People:</td><td>2</td></tr></table></td></tr>\
+            </tbody></table></section>
+            """)
+        let box = try #require(article.infoboxes.first), grid = box.grid
+        #expect(box.title.plainText == "Berlin" && grid.columnCount == 2)
+        #expect(grid.cells.first?.blocks.plainText == "Berlin" && grid.cells.first?.columnSpan == 2)
+        func cell(_ file: String) throws -> Table.Cell { try #require(grid.cells.first { $0.blocks.media.first?.fileTitle == file }) }
+        let flag = try cell("File:Flag.svg"), map = try cell("File:Map.svg")
+        #expect(flag.row == 1 && flag.column == 0)
+        #expect(map.row == 1 && map.column == 1 && map.rowSpan == 4)
+        let line = try #require(grid.cells.first { $0.row == 2 })
+        #expect(line.column == 0 && line.columnSpan == 1)
+        #expect(!grid.cells.contains { $0.blocks.plainText == "Hidden" })
+        // Every entry knows its row, and the table inside a cell gives two from the same.
+        #expect(box.gridRows == [1, 2, 4, 5, 6, 7, 7] && box.rows.count == 7)
+        #expect(box.rows[1] == .content([.paragraph([.link(.page(title: "Flag", anchor: nil), [.text("Flag line")])])]))
+        #expect(box.rows[5] == .field(label: [.text("Area")], value: [.paragraph([.text("1")])]))
+    }
+
     @Test func spaceIsCollapsedAsInABrowser() throws {
         #expect(try lead("<p> One\n <b> two </b> three <br/> four\u{A0}five </p>") == [.paragraph([
             .text("One "), .strong([.text("two ")]), .text("three"), .lineBreak, .text("four\u{A0}five"),

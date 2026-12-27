@@ -191,6 +191,7 @@ struct ArticleParser {
             return content.isEmpty ? [] : [.paragraph([.strong(content)])]
         default:
             if let map = try markedPicture(element) { return map }
+            if let drawing = try drawing(element) { return [.drawing(drawing)] }
             if classes.contains("mw-heading"), element.parent?.tagName == "section" { return [] }
             return classes.contains("Vorlage_Zitat") ? try quote(element) : try blocks(children(element.node))
         }
@@ -245,62 +246,50 @@ struct ArticleParser {
 
     // MARK: Tables
 
-    /// Rows of this table only, not of tables inside its cells.
-    private func rows(of table: HTMLElement) throws -> [HTMLElement] {
-        var rows: [HTMLElement] = []
-        for child in try children(table.node).compactMap(\.element) {
-            if child.tagName == "tr" { rows.append(child) }
-            if ["tbody", "thead", "tfoot"].contains(child.tagName) {
-                rows += try children(child.node).compactMap(\.element).filter { $0.tagName == "tr" }
-            }
-        }
-        return rows
-    }
-
-    private func cells(of row: HTMLElement) throws -> [HTMLElement] {
-        try children(row.node).compactMap(\.element).filter { $0.tagName == "td" || $0.tagName == "th" }
-    }
-
-    private func caption(of table: HTMLElement) throws -> HTMLElement? {
-        try children(table.node).lazy.compactMap(\.element).first { $0.tagName == "caption" }
-    }
-
     private mutating func table(_ element: HTMLElement) throws -> Table? {
         let grid = try element.tableGrid(maximumSlots: limits.maximumTableCells)
         var cells: [Table.Cell] = []
         for cell in grid.cells {
             cells.append(Table.Cell(row: cell.row, column: cell.column, rowSpan: cell.rowSpan, columnSpan: cell.columnSpan,
-                                    isHeader: cell.isHeader, blocks: try blocks(children(cell.element.node))))
+                                    isHeader: cell.isHeader, blocks: try blocks(children(cell.element.node)), color: try color(cell.element)))
         }
         guard cells.contains(where: { !$0.blocks.isEmpty }) else { return nil }
         let title = try grid.caption.map { try inlines(children($0.node)).tidy } ?? []
         return Table(caption: title, rowCount: grid.rowCount, columnCount: grid.columnCount, cells: cells)
     }
 
-    private mutating func infobox(_ table: HTMLElement) throws -> Infobox {
-        var box = Infobox(title: try caption(of: table).map { try inlines(children($0.node)).tidy } ?? [], rows: [])
-        for row in try rows(of: table) where !(try isSkipped(row)) {
-            let cells = try cells(of: row).filter { !(try isSkipped($0)) }
-            guard let first = cells.first else { continue }
+    private mutating func infobox(_ element: HTMLElement) throws -> Infobox {
+        let grid = try element.tableGrid(maximumSlots: limits.maximumTableCells)
+        let caption = try grid.caption.map { try inlines(children($0.node)).tidy } ?? []
+        var box = Infobox(title: caption, rows: [], grid: Table(
+            caption: caption, rowCount: grid.rowCount, columnCount: grid.columnCount, cells: []))
+        var cells: [(cell: Table.Cell, isBold: Bool)] = []
+        for cell in grid.cells {
+            if try cell.element.parent.map({ try isSkipped($0) }) ?? false { continue }
+            if try isSkipped(cell.element) { continue }
+            cells.append((Table.Cell(row: cell.row, column: cell.column, rowSpan: cell.rowSpan, columnSpan: cell.columnSpan,
+                                     isHeader: cell.isHeader, blocks: try blocks(children(cell.element.node)), color: try color(cell.element)),
+                          try styles(cell.element)["font-weight"] == "bold"))
+        }
+        box.grid.cells = cells.map(\.cell)
+        for (row, cells) in Dictionary(grouping: cells, by: \.cell.row).sorted(by: { $0.key < $1.key }) {
+            let content = cells[0].cell.blocks
             if cells.count == 1 {
-                let content = try blocks(children(first.node))
                 guard !content.isEmpty else { continue }
-                let isHeading = try first.tagName == "th"
-                    || (first.attribute("style") ?? "").replacing(" ", with: "").contains("font-weight:bold")
-                if isHeading, content.media.isEmpty {
+                if cells[0].cell.isHeader || cells[0].isBold, content.media.isEmpty {
                     let line = content.asLine
                     if box.title.isEmpty, box.rows.isEmpty { box.title = line } else { box.rows.append(.heading(line)) }
                 } else {
                     box.rows += Self.fields(content) ?? [.content(content)]
                 }
             } else {
-                var label = try blocks(children(first.node)).asLine
+                var label = content.asLine
                 label.dropTrailingColon()
-                var value: [Block] = []
-                for cell in cells.dropFirst() { value += try blocks(children(cell.node)) }
+                let value = cells.dropFirst().flatMap(\.cell.blocks)
                 if label.isEmpty, value.isEmpty { continue }
                 box.rows.append(label.isEmpty ? .content(value) : .field(label: label, value: value))
             }
+            while box.gridRows.count < box.rows.count { box.gridRows.append(row) }
         }
         return box
     }
@@ -360,6 +349,8 @@ struct ArticleParser {
             let content = try content()
             guard let target = try target(element), !content.isEmpty else { return content }
             return [.link(target, content)]
+        case "span" where try isColorField(element):
+            return try color(element).map { [.color($0)] } ?? []
         case "img", "video", "audio":
             return try media(element).map { [.media($0)] } ?? []
         case _ where try isBlock(element):
@@ -461,7 +452,7 @@ struct ArticleParser {
               try parts.dropFirst().contains(where: { try position(styles($0)) != nil }) else { return nil }
         let before = omitted
         let content = try blocks([base.node])
-        guard content.count == 1, case .media(var picture) = content[0] else { omitted = before; return nil }
+        guard content.count == 1, var picture = Self.onlyPicture(content[0]) else { omitted = before; return nil }
 
         var others: [HTMLNode] = []
         for part in parts.dropFirst() where !(try isSkipped(part)) {
@@ -476,6 +467,64 @@ struct ArticleParser {
             picture.marks.append(mark)
         }
         return [.media(picture)] + (try blocks(others))
+    }
+
+    /// A box of a known size in which every part has its place in pixels, such as a football kit.
+    /// Nil if the element is something else, also if a part holds text or is turned.
+    private mutating func drawing(_ element: HTMLElement) throws -> Drawing? {
+        func pixels(_ value: String?) -> Double? {
+            guard let value else { return nil }
+            return Double(value.hasSuffix("px") ? value.dropLast(2) : value == "0" ? "0" : "").flatMap { $0.isFinite ? $0 : nil }
+        }
+        let box = try styles(element)
+        guard box["position"] == "relative", let width = pixels(box["width"]), let height = pixels(box["height"]),
+              width > 0, height > 0, try !element.select("img").isEmpty else { return nil }
+        let before = omitted
+        var drawing = Drawing(displayWidth: width, displayHeight: height, parts: [])
+        for child in try children(element.node) {
+            if let text = child.wholeText, !text.allSatisfy(\.isWhitespace) { omitted = before; return nil }
+            guard let part = child.element, !(try isSkipped(part)) else { continue }
+            let style = try styles(part), content = try blocks(children(part.node))
+            guard style["position"] == "absolute", style["transform"] == nil, style["z-index"] == nil,
+                  let x = pixels(style["left"]), let y = pixels(style["top"]),
+                  let partWidth = pixels(style["width"]), let partHeight = pixels(style["height"]), partWidth > 0, partHeight > 0
+            else { omitted = before; return nil }
+            let picture = content.first.flatMap(Self.onlyPicture)
+            guard content.count == (picture == nil ? 0 : 1) else { omitted = before; return nil }
+            let color = try color(part)
+            if picture == nil, color == nil { continue }
+            drawing.parts.append(.init(x: x / width, y: y / height, width: partWidth / width, height: partHeight / height,
+                                       color: color, picture: picture))
+        }
+        guard drawing.parts.count > 1 else { omitted = before; return nil }
+        return drawing
+    }
+
+    /// The picture that a block consists of, also inside a link, as maps of the English Wikipedia lead to a larger map.
+    private static func onlyPicture(_ block: Block) -> Media? {
+        switch block {
+        case .media(let picture): return picture
+        case .paragraph(var line):
+            while line.count == 1, case .link(_, let content) = line[0] { line = content.tidy }
+            guard line.count == 1, case .media(let picture) = line[0] else { return nil }
+            return picture
+        default: return nil
+        }
+    }
+
+    /// The background of an element, or else its left border, which some legends use as a field of color.
+    private func color(_ element: HTMLElement) throws -> RGBColor? {
+        let styles = try styles(element)
+        if let color = styles["background-color"] ?? styles["background"] { return RGBColor(css: color) }
+        if element.tagName == "span" { return styles["border-left-color"].flatMap(RGBColor.init(css:)) }
+        return try element.attribute("bgcolor").flatMap(RGBColor.init(css:))
+    }
+
+    /// A colored part of a line with nothing to read in it but space.
+    private func isColorField(_ element: HTMLElement) throws -> Bool {
+        guard try color(element) != nil, try styles(element)["position"] != "absolute",
+              try element.select("img, video, audio, math").isEmpty else { return false }
+        return try rawText(element.node).unicodeScalars.allSatisfy { $0.properties.isWhitespace || $0 == "\u{FEFF}" || $0 == "\u{200B}" }
     }
 
     private func styles(_ element: HTMLElement) throws -> [String: String] {
@@ -525,6 +574,8 @@ struct ArticleParser {
     private mutating func isSkipped(_ element: HTMLElement) throws -> Bool {
         if Self.silentTags.contains(element.tagName) { return true }
         if Self.unsupportedTags.contains(element.tagName) { omit(element.tagName); return true }
+        // A button that lies on a picture, such as the one of a map. Others can hold text, such as how a name is spoken.
+        if try element.attribute("role") == "button", try styles(element)["position"] == "absolute" { return true }
         if !(try classes(element).isDisjoint(with: Self.skippedClasses)) { return true }
         for type in try tokens(element, "typeof") where type.hasPrefix("mw:Extension/") {
             let name = String(type.dropFirst("mw:Extension/".count))

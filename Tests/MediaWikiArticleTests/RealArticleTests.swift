@@ -119,6 +119,22 @@ enum Sample: String, CaseIterable, Sendable {
         for sample in [Sample.einstein, .pythagoras, .jupiter] { #expect(try sample.article().media.allSatisfy(\.media.marks.isEmpty)) }
     }
 
+    @Test(arguments: [Sample.eiffelturm, .jupiter]) func infoboxRowsAreInTheGrid(_ sample: Sample) throws {
+        for box in try sample.article().infoboxes {
+            #expect(box.gridRows.count == box.rows.count && box.gridRows == box.gridRows.sorted())
+            for (row, index) in zip(box.rows, box.gridRows) {
+                let media: [Media] = switch row {
+                case .heading(let line): line.media
+                case .field(let label, let value): label.media + value.media
+                case .content(let blocks): blocks.media
+                }
+                let inGrid = box.grid.cells.filter { $0.row == index }.flatMap(\.blocks.media)
+                #expect(media.allSatisfy(inGrid.contains))
+                #expect(!box.grid.cells.filter { $0.row == index }.isEmpty)
+            }
+        }
+    }
+
     @Test func infoboxEnglish() throws {
         let box = try #require(try Sample.jupiter.article().infoboxes.first)
         #expect(box.title.plainText == "Jupiter")
@@ -172,6 +188,13 @@ enum Sample: String, CaseIterable, Sendable {
     func categories(_ sample: Sample, count: Int, one: String) throws {
         let categories = try sample.article().categories
         #expect(categories.count == count && categories.contains(one))
+    }
+
+    /// The article on Jupiter shows its four largest moons in a legend.
+    @Test func colorsOfTheMoons() throws {
+        let colors = try Sample.jupiter.article().allInlines.compactMap { if case .color(let color) = $0 { color } else { nil } }
+        #expect(colors.count == 4 && Set(colors).count == 4)
+        #expect(try Sample.eiffelturm.article().allInlines.allSatisfy { if case .color = $0 { false } else { true } })
     }
 
     @Test func onlyTheTowerHasAPlace() throws {

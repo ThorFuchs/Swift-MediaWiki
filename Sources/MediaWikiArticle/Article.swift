@@ -82,6 +82,8 @@ public indirect enum Block: Sendable, Equatable, Codable {
     case preformatted(String)
     case table(Table)
     case media(Media)
+    /// Pictures that lie on each other and belong together.
+    case drawing(Drawing)
     case gallery([Media])
     /// The place where the references with these identifiers are listed.
     case references([String])
@@ -110,6 +112,8 @@ public indirect enum Inline: Sendable, Equatable, Codable {
     case reference(id: String, mark: String)
     case formula(Formula)
     case media(Media)
+    /// A small field of color without text, such as in front of an entry of a legend.
+    case color(RGBColor)
     case lineBreak
 }
 
@@ -230,10 +234,18 @@ public struct Infobox: Sendable, Equatable, Codable {
     }
     public var title: [Inline]
     public var rows: [Row]
+    /// The same infobox as a table, with the column and the spans of every cell. Says which line stands below which picture.
+    /// The title is in it too, unless it is the caption of the table.
+    public var grid: Table
+    /// For each of ``rows`` the row of ``grid`` that it comes from. Several can come from the same one,
+    /// if it holds a table of its own.
+    public var gridRows: [Int]
 
-    public init(title: [Inline], rows: [Row]) {
+    public init(title: [Inline], rows: [Row], grid: Table = Table(rowCount: 0, columnCount: 0, cells: []), gridRows: [Int] = []) {
         self.title = title
         self.rows = rows
+        self.grid = grid
+        self.gridRows = gridRows
     }
 }
 
@@ -243,14 +255,18 @@ public struct Table: Sendable, Equatable, Codable {
         public var row, column, rowSpan, columnSpan: Int
         public var isHeader: Bool
         public var blocks: [Block]
+        /// The background that the article gives this very cell. It can carry a meaning, such as the color of a party.
+        /// Colors of whole rows are not here.
+        public var color: RGBColor?
 
-        public init(row: Int, column: Int, rowSpan: Int = 1, columnSpan: Int = 1, isHeader: Bool = false, blocks: [Block]) {
+        public init(row: Int, column: Int, rowSpan: Int = 1, columnSpan: Int = 1, isHeader: Bool = false, blocks: [Block], color: RGBColor? = nil) {
             self.row = row
             self.column = column
             self.rowSpan = rowSpan
             self.columnSpan = columnSpan
             self.isHeader = isHeader
             self.blocks = blocks
+            self.color = color
         }
     }
     public var caption: [Inline]
