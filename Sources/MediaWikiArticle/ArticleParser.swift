@@ -137,6 +137,12 @@ struct ArticleParser {
             }
         }
         for node in nodes {
+            if let element = node.element, element.tagName == "wiki-chart",
+               let chart = try element.attribute("data-mw-chart").flatMap(Chart.init(json:)) {
+                flush()
+                result.append(.chart(chart))
+                continue
+            }
             guard let element = node.element, try isBlock(element) else {
                 line += try inlines([node])
                 continue
@@ -361,7 +367,10 @@ struct ArticleParser {
         case _ where try isBlock(element):
             // A block where only a line fits, such as a list in a caption.
             let content = try blocks([element.node])
-            for case .diagram(let diagram) in content { omit(diagram.kind) }
+            for block in content {
+                if case .diagram(let diagram) = block { omit(diagram.kind) }
+                if case .chart = block { omit("chart") }
+            }
             return [.lineBreak] + content.asLine + [.lineBreak]
         default:
             return try content()
@@ -593,6 +602,7 @@ struct ArticleParser {
 
     private mutating func isSkipped(_ element: HTMLElement) throws -> Bool {
         if Self.silentTags.contains(element.tagName) { return true }
+        if element.tagName == "wiki-chart" { omit("chart"); return true }
         if Self.unsupportedTags.contains(element.tagName) { omit(element.tagName); return true }
         // A button that lies on a picture, such as the one of a map. Others can hold text, such as how a name is spoken.
         if try element.attribute("role") == "button", try styles(element)["position"] == "absolute" { return true }

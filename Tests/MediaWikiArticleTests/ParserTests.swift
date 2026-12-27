@@ -210,6 +210,36 @@ private func lead(_ body: String) throws -> [Block] {
         #expect(try parse("<section><dl><dt><div>\(timeline("{\"body\":{\"extsrc\":\"a\"}}"))</div></dt></dl></section>").omitted == ["timeline": 1])
     }
 
+    /// Built like the chart in the article on Apple in German, with fewer years.
+    @Test func chartsKeepTheirNumbers() throws {
+        func page(_ json: String) -> String {
+            """
+            <section><div class="dewiki-chart"><div class="dewiki-chart-info"><b>Umsatz</b></div><div class="dewiki-chart-content">\
+            <wiki-chart lang="de" class="mw-chart" data-mw-chart='\(json)'><svg><style>a{}</style><text>2002</text></svg></wiki-chart></div></div></section>
+            """
+        }
+        func json(_ series: String, _ x: String = #"{"type":"category","name":"Jahr","data":[2002,"2003"]}"#) -> String {
+            ##"{"version":1,"spec":{"series":[\##(series)],"xAxis":\##(x),"yAxis":{"type":"value","name":""},"grid":{},"legend":{}},"theme":{"color":["#4b77d6","#eeb533"]},"xAxisType":"integer"}"##
+        }
+        let bars = json(#"{"type":"bar","name":"Umsatz","data":[5247,6207]},{"type":"line","name":"Gewinn","data":[-65.5,null]}"#)
+        let article = try parse(page(bars))
+        #expect(article.sections[0].blocks == [.paragraph([.strong([.text("Umsatz")])]), .chart(Chart(
+            categories: ["2002", "2003"], series: [
+                .init(name: "Umsatz", kind: "bar", values: [5247, 6207], color: RGBColor(red: 0x4B, green: 0x77, blue: 0xD6)),
+                .init(name: "Gewinn", kind: "line", values: [-65.5, nil], color: RGBColor(red: 0xEE, green: 0xB5, blue: 0x33)),
+            ], categoryAxis: "Jahr"))])
+        #expect(article.omitted.isEmpty && article.plainText == "Umsatz")
+        #expect(article.changes(to: try parse(page(bars.replacing("6207", with: "6208")))).pairs.map(\.changes) == [Set([SectionChange.media])])
+        let pie = try #require(Chart(json: #"{"version":1,"spec":{"series":[{"type":"pie","data":[{"name":"A","value":1},{"name":"B","value":2}]}]}}"#))
+        #expect(pie.categories == ["A", "B"] && pie.series.map(\.values) == [[1, 2]])
+        // What is arranged in another way is counted, not guessed.
+        for other in ["{}", json(""), json(#"{"type":"bar","data":[1]}"#), json(#"{"type":"line","data":[[1,2],[2,3]]}"#),
+                      json(#"{"type":"bar","data":[1,2]}"#, #"{"type":"value"}"#), bars.replacing("\"version\":1", with: "\"version\":2")] {
+            let article = try parse(page(other))
+            #expect(article.sections[0].blocks.count == 1 && article.omitted == ["chart": 1])
+        }
+    }
+
     @Test func colorsAreReadAsNumbers() {
         #expect(RGBColor(css: "#BE3075") == RGBColor(red: 0xBE, green: 0x30, blue: 0x75) && RGBColor(css: "Navy") == RGBColor(red: 0, green: 0, blue: 128))
         for text in ["", "#", "#12", "#12345678", "#+12345", "#zzz", "transparent", "inherit", "var(--a,#fff)"] { #expect(RGBColor(css: text) == nil) }

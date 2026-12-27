@@ -138,7 +138,7 @@ private struct Content: Equatable {
     var tables: [Table]
     var media: [Picture]
     var drawings: [Drawing]
-    var diagrams: [String]
+    var diagrams: [Block]
     var formulas: [Formula] = []
     var links: [LinkTarget] = []
     var references: [String] = []
@@ -201,7 +201,7 @@ extension [Block] {
             case .list(_, let items): items.flatMap(\.textLines)
             case .descriptions(let entries): entries.flatMap { [$0.term.plainText] + $0.details.flatMap(\.textLines) }
             case .quote(let blocks): blocks.textLines
-            case .table, .media, .drawing, .diagram, .gallery, .references: []
+            case .table, .media, .drawing, .diagram, .chart, .gallery, .references: []
             }
         }.filter { !$0.isEmpty }
     }
@@ -213,16 +213,17 @@ extension [Block] {
             case .list(_, let items): items.flatMap(\.tables)
             case .descriptions(let entries): entries.flatMap { $0.details.flatMap(\.tables) }
             case .quote(let blocks): blocks.tables
-            case .paragraph, .note, .preformatted, .media, .drawing, .diagram, .gallery, .references: []
+            case .paragraph, .note, .preformatted, .media, .drawing, .diagram, .chart, .gallery, .references: []
             }
         }
     }
 
-    /// The texts that diagrams are drawn from.
-    fileprivate var diagrams: [String] {
-        flatMap { block -> [String] in
+    /// Diagrams with nothing but the text they are drawn from, and charts.
+    fileprivate var diagrams: [Block] {
+        flatMap { block -> [Block] in
             switch block {
-            case .diagram(let diagram): [diagram.source]
+            case .diagram(let diagram): [.diagram(Diagram(kind: diagram.kind, source: diagram.source))]
+            case .chart: [block]
             case .table(let table): table.cells.flatMap(\.blocks.diagrams)
             case .list(_, let items): items.flatMap(\.diagrams)
             case .descriptions(let entries): entries.flatMap { $0.details.flatMap(\.diagrams) }
@@ -243,7 +244,7 @@ extension [Block] {
             case .list(_, let items): return items.flatMap(\.drawings)
             case .descriptions(let entries): return entries.flatMap { $0.details.flatMap(\.drawings) }
             case .quote(let blocks): return blocks.drawings
-            case .paragraph, .note, .preformatted, .media, .diagram, .gallery, .references: return []
+            case .paragraph, .note, .preformatted, .media, .diagram, .chart, .gallery, .references: return []
             }
         }
     }
