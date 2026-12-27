@@ -95,7 +95,7 @@ extension [Block] {
             case .table(let table): table.caption.withNested + table.cells.flatMap(\.blocks.inlines)
             case .media(let media): media.lines.flatMap(\.withNested)
             case .gallery(let items): items.flatMap { $0.lines.flatMap(\.withNested) }
-            case .preformatted, .drawing, .references: []
+            case .preformatted, .drawing, .diagram, .references: []
             }
         }
     }

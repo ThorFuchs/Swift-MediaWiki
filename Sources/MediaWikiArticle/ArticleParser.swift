@@ -141,6 +141,11 @@ struct ArticleParser {
                 line += try inlines([node])
                 continue
             }
+            if let diagram = try diagram(element) {
+                flush()
+                result.append(.diagram(diagram))
+                continue
+            }
             if try isSkipped(element) { continue }
             flush()
             result += try block(element)
@@ -355,7 +360,9 @@ struct ArticleParser {
             return try media(element).map { [.media($0)] } ?? []
         case _ where try isBlock(element):
             // A block where only a line fits, such as a list in a caption.
-            return [.lineBreak] + (try blocks([element.node]).asLine) + [.lineBreak]
+            let content = try blocks([element.node])
+            for case .diagram(let diagram) in content { omit(diagram.kind) }
+            return [.lineBreak] + content.asLine + [.lineBreak]
         default:
             return try content()
         }
@@ -368,14 +375,27 @@ struct ArticleParser {
         return [.reference(id: id.removingPercentEncoding ?? id, mark: try link.text())]
     }
 
+    /// What the authors wrote for a program of the wiki.
+    private struct ExtensionData: Decodable {
+        struct Body: Decodable { let extsrc: String? }
+        let name: String?, body: Body?
+    }
+
+    private func extensionData(_ element: HTMLElement) throws -> ExtensionData? {
+        try element.attribute("data-mw").flatMap { try? JSONDecoder().decode(ExtensionData.self, from: Data($0.utf8)) }
+    }
+
+    /// Nil if the element is something else or doesn't say what it is drawn from. Then it is counted as left out.
+    private func diagram(_ element: HTMLElement) throws -> Diagram? {
+        let types = try tokens(element, "typeof")
+        guard let kind = ["timeline", "graph"].first(where: { types.contains("mw:Extension/" + $0) }),
+              let source = try extensionData(element)?.body?.extsrc?.trimmingCharacters(in: .whitespacesAndNewlines), !source.isEmpty
+        else { return nil }
+        return Diagram(kind: kind, source: source, pictureURL: try element.select("img").first?.attribute("src").flatMap(Self.pictureURL))
+    }
+
     private mutating func formula(_ element: HTMLElement) throws -> [Inline] {
-        struct Extension: Decodable {
-            struct Body: Decodable { let extsrc: String? }
-            let name: String?, body: Body?
-        }
-        guard let data = try element.attribute("data-mw"),
-              let value = try? JSONDecoder().decode(Extension.self, from: Data(data.utf8)),
-              let source = value.body?.extsrc else { omit("math"); return [] }
+        guard let value = try extensionData(element), let source = value.body?.extsrc else { omit("math"); return [] }
         let isDisplay = try element.attribute("display") == "block" || classes(element).contains("mwe-math-element-block")
         return [.formula(Formula(source: source.trimmingCharacters(in: .whitespacesAndNewlines),
                                  notation: value.name == "chem" || value.name == "ce" ? .chemistry : .math,

@@ -91,12 +91,13 @@ Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia(
 
 - **The original is the truth.** The model is derived and can be built again when the parser gets better. An encoded `Article` may not decode with another version of this package.
 - **Nothing is made up.** An article without an infobox has none. A file without a known author has `nil`.
-- **Nothing vanishes silently.** `Article.omitted` counts what the parser met and has no form for, such as timelines that the wiki draws. Navigation, edit links and hidden helpers are left out on purpose.
+- **Nothing vanishes silently.** `Article.omitted` counts what the parser met and has no form for, such as charts that the wiki draws. Navigation, edit links and hidden helpers are left out on purpose.
 - **Categories** come complete, with those a wiki only uses for upkeep and hides from readers. The page doesn't tell them apart.
 - **Coordinates** are those of the subject, read from the link to GeoHack that the article marks as its own, on earth or another body. Tried with real articles in German only. A wiki that marks them differently gives `nil`.
 - **Infoboxes** come as `rows` to read and as a `grid` with the column and spans of every cell. `gridRows` leads from one to the other, for example to find the line below a picture.
 - **Maps with dots** are one picture with `marks`: the place as shares of width and height, the label and the files of the dot. Tried with a real article in German only.
 - **Drawings** are pictures and colored areas that belong together, such as a football kit. Each part has its place as shares of the whole, from the lowest to the one on top. Only boxes with places in pixels and without text are read as one, others come as single pictures.
+- **Timelines** and graphs come as a `Diagram` with the text they are drawn from and the address of the finished picture, if there is one. The text is in the language of its program, which this package doesn't read. That picture is made by the wiki and is not in `Article.media`. Tried with one real timeline.
 - **Colors** are values, never CSS: `Table.Cell.color` for the background of a cell and `Inline.color` for a small field without text, as in legends. They hold what the article says, with or without a meaning. Colors of rows and of text are left out, and comparing ignores colors of cells and fields.
 - **Formulas** carry the TeX of their authors. `\begin{align}` may stand in a line of text, but many renderers want display mode for it.
 - **`plainText`** is meant for search. Superscripts lose their position there, so 10¹⁵ reads 1015.

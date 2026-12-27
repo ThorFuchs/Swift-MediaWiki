@@ -117,7 +117,7 @@ extension [Block] {
             case .media(let media): media.withNested
             case .drawing(let drawing): drawing.parts.compactMap(\.picture)
             case .gallery(let items): items.flatMap(\.withNested)
-            case .preformatted, .references: []
+            case .preformatted, .diagram, .references: []
             }
         }
     }

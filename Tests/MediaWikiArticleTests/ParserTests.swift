@@ -196,6 +196,20 @@ private func lead(_ body: String) throws -> [Block] {
         #expect(table.cells.map(\.color) == [red, nil, red, nil])
     }
 
+    @Test func diagramsKeepWhatTheyAreDrawnFrom() throws {
+        func timeline(_ data: String) -> String { "<div typeof='mw:Extension/timeline' data-mw='\(data)'><img src='//x.org/a.svg'/></div>" }
+        func page(_ source: String) -> String { "<section><p>Text</p>\(timeline("{\"name\":\"timeline\",\"body\":{\"extsrc\":\"\\n\(source)\\n\"}}"))</section>" }
+        let article = try parse(page("bar:1"))
+        #expect(article.sections[0].blocks == [
+            .paragraph([.text("Text")]), .diagram(Diagram(kind: "timeline", source: "bar:1", pictureURL: URL(string: "https://x.org/a.svg"))),
+        ])
+        #expect(article.omitted.isEmpty && article.plainText == "Text")
+        #expect(article.changes(to: try parse(page("bar:2"))).pairs.map(\.changes) == [Set([SectionChange.media])])
+        // Without its text, or where only a line fits, it is counted.
+        #expect(try parse("<section>\(timeline("{}"))</section>").omitted == ["timeline": 1])
+        #expect(try parse("<section><dl><dt><div>\(timeline("{\"body\":{\"extsrc\":\"a\"}}"))</div></dt></dl></section>").omitted == ["timeline": 1])
+    }
+
     @Test func colorsAreReadAsNumbers() {
         #expect(RGBColor(css: "#BE3075") == RGBColor(red: 0xBE, green: 0x30, blue: 0x75) && RGBColor(css: "Navy") == RGBColor(red: 0, green: 0, blue: 128))
         for text in ["", "#", "#12", "#12345678", "#+12345", "#zzz", "transparent", "inherit", "var(--a,#fff)"] { #expect(RGBColor(css: text) == nil) }
