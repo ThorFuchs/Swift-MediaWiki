@@ -278,6 +278,13 @@ private func lead(_ body: String) throws -> [Block] {
         ])])
     }
 
+    @Test func fillingWithoutAShapeIsGone() throws {
+        #expect(try lead("<p>\u{FEFF}One\u{FEFF} two</p><p>\u{200B}</p><p><b> \u{200B}</b><br/>\u{FEFF}</p>") == [.paragraph([.text("One two")])])
+        // Within words the place for a line break stays, as do characters that join letters or turn the direction.
+        #expect(try lead("<p>Long\u{200B}word \u{200E}a\u{200C}b</p>") == [.paragraph([.text("Long\u{200B}word \u{200E}a\u{200C}b")])])
+        #expect(try parse("<section><p>Long\u{200B}word</p></section>").locations(of: "\u{FEFF}Longword").count == 1)
+    }
+
     @Test func linksKnowWhereTheyLead() throws {
         #expect(try lead("""
             <p><a href="./Caf%C3%A9_au_lait#Milk">1</a><a href="./Own_page#Here">2</a><a href="//example.org/a">3</a>\

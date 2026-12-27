@@ -48,7 +48,7 @@ public enum PassageMatch: Sendable, Equatable {
 extension Article {
     /// Every place where a section has exactly these words, in reading order.
     /// Spaces, line breaks and protected spaces count as the same, however many there are.
-    /// Soft hyphens are ignored.
+    /// Soft hyphens and other characters without a shape are ignored.
     public func locations(of text: String) -> [TextLocation] {
         locations(of: FoldedText(text).trimmed, in: sections.map { FoldedText($0.plainText) })
     }
@@ -116,7 +116,7 @@ extension Article {
     }
 }
 
-/// Text in which every run of space is one plain space and soft hyphens are gone, with the way back to the original.
+/// Text in which every run of space is one plain space and characters without a shape are gone, with the way back to the original.
 private struct FoldedText {
     var characters: [Character] = []
     var starts: [String.Index] = []
@@ -125,8 +125,8 @@ private struct FoldedText {
     init(_ text: String) {
         for index in text.indices {
             let character = text[index]
-            // Only marks where a word may break.
-            if character == "\u{AD}" { continue }
+            // Two marks where a word may break, and a byte order mark that versions up to 0.3 left in the text.
+            if character == "\u{AD}" || character == "\u{200B}" || character == "\u{FEFF}" { continue }
             if character.isWhitespace, characters.last == " " { continue }
             characters.append(character.isWhitespace ? " " : character)
             starts.append(index)

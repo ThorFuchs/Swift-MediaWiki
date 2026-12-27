@@ -102,7 +102,7 @@ Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia(
 - **Colors** are values, never CSS: `Table.Cell.color` for the background of a cell and `Inline.color` for a small field without text, as in legends. They hold what the article says, with or without a meaning. Colors of rows and of text are left out, and comparing ignores colors of cells and fields.
 - **Formulas** carry the TeX of their authors. `\begin{align}` may stand in a line of text, but many renderers want display mode for it.
 - **`plainText`** is meant for search. Superscripts lose their position there, so 10¹⁵ reads 1015.
-- **Quotes** are looked for by their exact words, where any run of space counts as one and soft hyphens are ignored. If the words are there more than once, the text around them decides, then the section. Similar words are never offered. Headings and infoboxes are not searched.
+- **Quotes** are looked for by their exact words, where any run of space counts as one and soft hyphens and other characters without a shape are ignored. If the words are there more than once, the text around them decides, then the section. Similar words are never offered. Headings and infoboxes are not searched.
 - **Comparing** pairs sections by heading and place or by equal content. A section with a new heading and new text counts as removed and added. Bold and italic type, the size of pictures and the numbers of references are not compared.
 - **HTML versions** 2.x are read. Another version is a clear error, and the original can still be kept.
 - **Waiting.** Requests go out one after the other. If the wiki asks to wait, the client does so for up to a minute, then it fails with the time that was asked for.
