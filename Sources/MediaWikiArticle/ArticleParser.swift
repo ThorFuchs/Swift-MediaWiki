@@ -158,6 +158,17 @@ struct ArticleParser {
                 continue
             }
             if try isSkipped(element) { continue }
+            // The text of a note goes on in the line of its sign.
+            if !line.isEmpty, try classes(element).contains("reference-text") {
+                var text = try blocks(children(element.node))
+                if case .paragraph(let first)? = text.first {
+                    line += first
+                    text.removeFirst()
+                }
+                flush()
+                result += text
+                continue
+            }
             flush()
             result += try block(element)
         }
@@ -298,7 +309,7 @@ struct ArticleParser {
                     let line = content.asLine
                     if box.title.isEmpty, box.rows.isEmpty { box.title = line } else { box.rows.append(.heading(line)) }
                 } else {
-                    var rows = Self.rows(in: content)
+                    var rows = Self.rows(in: content, after: box.rows.last)
                     if box.title.isEmpty, box.rows.isEmpty, case .heading(let line)? = rows.first {
                         box.title = line
                         rows.removeFirst()
@@ -318,10 +329,11 @@ struct ArticleParser {
     }
 
     /// What one cell over the whole width holds. Some infoboxes set a heading only in bold and keep a group of fields
-    /// in a table of its own.
-    private static func rows(in blocks: [Block]) -> [Infobox.Row] {
+    /// in a table of its own. A bold line right below a heading is what the heading is about, such as the name of a species.
+    private static func rows(in blocks: [Block], after last: Infobox.Row?) -> [Infobox.Row] {
         var rows: [Infobox.Row] = [], others = blocks[...], content: [Block] = []
-        if let first = blocks.first, let heading = boldLine(first) {
+        let isBelowHeading = if case .heading? = last { true } else { false }
+        if !isBelowHeading, let first = blocks.first, let heading = boldLine(first) {
             rows.append(.heading(heading))
             others = others.dropFirst()
         }
@@ -347,7 +359,7 @@ struct ArticleParser {
             if first.column > 0 {
                 if !value.isEmpty { rows.append(.content(value)) }
             } else if value.isEmpty {
-                if first.isHeader { rows.append(.heading(first.blocks.asLine)) } else { rows += Self.rows(in: first.blocks) }
+                if first.isHeader { rows.append(.heading(first.blocks.asLine)) } else { rows += Self.rows(in: first.blocks, after: rows.last) }
             } else {
                 var label = first.blocks.asLine
                 label.dropTrailingColon()
@@ -367,22 +379,49 @@ struct ArticleParser {
         return heading.isEmpty ? nil : heading + line.filter(isMark)
     }
 
-    /// The content of a table with a single column, which only puts things below each other. Nil if it holds data.
+    /// The content of a table with a single column, which only puts things below each other. Nil if it holds data
+    /// or floats beside the text, as its parts would then mix with that text. A picture alone may float.
     private mutating func stack(_ element: HTMLElement) throws -> [Block]? {
         guard !(try classes(element).contains("wikitable")) else { return nil }
         let grid = try element.tableGrid(maximumSlots: limits.maximumTableCells)
         guard grid.columnCount == 1, grid.caption == nil, !grid.cells.contains(where: \.isHeader) else { return nil }
-        var result: [Block] = []
+        let isFloating = try isFloating(element)
+        // Reading may be in vain then, so not for tables inside of tables. Names of dots on a map are tables too, but lie on it.
+        if isFloating {
+            for inner in try grid.cells.flatMap({ try $0.element.select("table") }) {
+                guard try styles(inner)["position"] == "absolute", !(try self.isFloating(inner)) else { return nil }
+            }
+        }
+        let before = self
+        var parts: [[Block]] = []
         for cell in grid.cells {
             if try cell.element.parent.map({ try isSkipped($0) }) ?? false { continue }
             if try isSkipped(cell.element) { continue }
-            let content = try blocks(children(cell.element.node))
-            if content.count == 1, case .paragraph(let line) = content[0], Self.boldLine(content[0]) == nil,
-               try styles(cell.element)["font-weight"] == "bold" {
-                result.append(.paragraph([.strong(line)]))
-            } else { result += content }
+            var content = try blocks(children(cell.element.node))
+            if content.isEmpty { continue }
+            if content.count == 1, case .paragraph(let line) = content[0], Self.boldLine(content[0]) == nil {
+                if try styles(cell.element)["font-weight"] == "bold" {
+                    content = [.paragraph([.strong(line)])]
+                } else if let last = parts.last, last.count == 1, case .media(var picture) = last[0], picture.caption.isEmpty {
+                    // A picture with a line below it, as authors build a frame by hand.
+                    picture.caption = line
+                    parts[parts.count - 1] = [.media(picture)]
+                    continue
+                }
+            }
+            parts.append(content)
+        }
+        let result = parts.flatMap(\.self)
+        if isFloating {
+            guard result.count == 1, case .media = result[0] else { self = before; return nil }
         }
         return result
+    }
+
+    private func isFloating(_ element: HTMLElement) throws -> Bool {
+        if let float = try styles(element)["float"], float != "none" { return true }
+        if try ["left", "right"].contains(element.attribute("align")?.lowercased()) { return true }
+        return !(try classes(element).isDisjoint(with: ["float-left", "float-right", "floatleft", "floatright", "tleft", "tright"]))
     }
 
     /// A tree of species, drawn with one table inside another. Each branch is an item with its name first, if it has one.
@@ -679,7 +718,7 @@ struct ArticleParser {
     /// Pictures that a program of the wiki draws from data.
     private static let unsupportedExtensions: Set<String> = ["timeline", "graph", "chart", "score", "mapframe", "hiero", "inputbox"]
     private static let skippedClasses: Set<String> = [
-        "mw-editsection", "mw-cite-backlink", "mw-empty-elt", "navbox", "navbox-styles", "navileiste", "NavFrame",
+        "mw-editsection", "mw-empty-elt", "navbox", "navbox-styles", "navileiste", "NavFrame",
         "metadata", "noprint", "breadcrumb-nav-container", "shortdescription", "sisterproject", "sistersitebox", "portal-bar", "authority-control",
         "normdaten-typ-p", "normdaten-typ-s", "normdaten-typ-k", "normdaten-typ-g", "normdaten-typ-u",
     ]
@@ -697,7 +736,10 @@ struct ArticleParser {
         if Self.unsupportedTags.contains(element.tagName) { omit(element.tagName); return true }
         // A button that lies on a picture, such as the one of a map. Others can hold text, such as how a name is spoken.
         if try element.attribute("role") == "button", try styles(element)["position"] == "absolute" { return true }
-        if !(try classes(element).isDisjoint(with: Self.skippedClasses)) { return true }
+        let classes = try classes(element)
+        if !classes.isDisjoint(with: Self.skippedClasses) { return true }
+        // The way back from a reference. Elsewhere the class marks the sign in front of a note.
+        if classes.contains("mw-cite-backlink"), element.parent?.tagName == "li" { return true }
         for type in try tokens(element, "typeof") where type.hasPrefix("mw:Extension/") {
             let name = String(type.dropFirst("mw:Extension/".count))
             if Self.unsupportedExtensions.contains(name) { omit(name); return true }

@@ -251,6 +251,12 @@ private func lead(_ body: String) throws -> [Block] {
             <tr><td colspan="2"><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table></td></tr></table></section>
             """).infoboxes.first)
         func line(_ text: String) -> Block { .paragraph([.text(text)]) }
+        // As in the article on the red fox in English.
+        let fox = try #require(try parse("""
+            <section><table class="infobox"><tr><th colspan="2">Red fox</th></tr><tr><th colspan="2">Binomial name</th></tr>\
+            <tr><td colspan="2"><b><i>Vulpes vulpes</i></b></td></tr></table></section>
+            """).infoboxes.first)
+        #expect(fox.rows == [.heading([.text("Binomial name")]), .content([.paragraph([.strong([.emphasis([.text("Vulpes vulpes")])])])])])
         #expect(box.title.plainText == "Title" && box.gridRows == [1, 2, 3, 4, 4, 4, 5])
         #expect(box.rows.prefix(6) == [
             .heading([.text("Scientific career")]), .field(label: [.text("Fields")], value: [line("Physics")]),
@@ -268,6 +274,22 @@ private func lead(_ body: String) throws -> [Block] {
         #expect(blocks.count == 2 && blocks[0] == .paragraph([.strong([.text("Moons")])]))
         guard case .table(let table) = blocks.last else { Issue.record("no table"); return }
         #expect(table.cells.map(\.blocks.plainText) == ["1"])
+        let picture = "<tr><td><span typeof='mw:File'><img resource='./File:A.jpg'/></span></td></tr><tr><td>Below</td></tr>"
+        #expect(try lead("<table>\(picture)</table>") == [.media(Media(fileTitle: "File:A.jpg", kind: .other, caption: [.text("Below")]))])
+        // Built like the map of power plants in the article on Berlin in German.
+        let map = try lead("""
+            <table class="float-right"><tr><td><div style="position:relative"><span typeof="mw:File"><img resource="./File:Map.svg"/></span>\
+            <div style="position:absolute; top:14%; left:62%"><table style="position:absolute"><tr><td><small>Buch</small></td></tr></table></div></div></td></tr>\
+            <tr><td><div>Power plants</div></td></tr></table>
+            """)
+        #expect(map.count == 1 && map.media.first?.marks.map(\.label) == [[.text("Buch")]] && map.media.first?.caption == [.text("Power plants")])
+        // As around the moons in the article on Jupiter in English.
+        let mixed = try lead("<table><tr><td>\(inner)</td></tr>\(picture)</table>")
+        #expect(mixed.count == 2 && mixed.last == .media(Media(fileTitle: "File:A.jpg", kind: .other, caption: [.text("Below")])))
+        for float in ["style='float:right; width:160px'", "align='right'", "class='float-right'"] {
+            #expect(try lead("<table \(float)>\(picture)</table>").media.map(\.caption) == [[.text("Below")]])
+            guard case .table = try lead("<table \(float)>\(picture)<tr><td>More</td></tr></table>").first else { Issue.record("taken apart: \(float)"); continue }
+        }
         for kept in ["<caption>C</caption><tr><td>1</td></tr>", "<tr><th>H</th></tr><tr><td>1</td></tr>", "<tr><td>1</td><td>2</td></tr>"] {
             guard case .table = try lead("<table>\(kept)</table>").first else { Issue.record("taken apart: \(kept)"); continue }
         }
@@ -309,10 +331,12 @@ private func lead(_ body: String) throws -> [Block] {
     /// Built like the notes below a table and the links below a chart in the article on Apple in German.
     @Test func notesOfATemplateAreKeptAndLinksToToolsAreNot() throws {
         let article = try parse("""
-            <section><div class="fussnoten-inhalt references"><p>Years begin in autumn.</p></div>\
-            <ul class="breadcrumb-nav-container"><li>Definition</li></ul><ol class="references"><li id="cite_note-1">Book</li></ol></section>
+            <section><div class="fussnoten-inhalt references"><sup class="fussnoten-marke mw-cite-backlink">(GJ)</sup><span typeof="mw:Entity">&nbsp;</span>\
+            <div class="reference-text">Years begin in autumn.</div></div>\
+            <ul class="breadcrumb-nav-container"><li>Definition</li></ul><ol class="references"><li id="cite_note-1"><span class="mw-cite-backlink">↑</span> Book</li></ol></section>
             """)
-        #expect(article.sections[0].blocks == [.paragraph([.text("Years begin in autumn.")]), .references(["cite_note-1"])])
+        #expect(article.references.map(\.content) == [[.text("Book")]])
+        #expect(article.sections[0].blocks == [.paragraph([.superscript([.text("(GJ)")]), .text("\u{A0}Years begin in autumn.")]), .references(["cite_note-1"])])
     }
 
     @Test func colorsAreReadAsNumbers() {
