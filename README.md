@@ -2,7 +2,7 @@
 
 Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fixed revision and takes it apart into a clean Swift model: outline, text with links, infobox, tables, pictures, formulas and references.
 
-> Private and before its first release. Tested on Linux, not yet on a Mac.
+> Private, below 1.0: a minor version may change the API. The package tests ran on Linux. On a Mac it is tested as part of CardDocs.
 
 | Product | What it does | Needs the network |
 | --- | --- | --- |
@@ -10,6 +10,12 @@ Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fix
 | `MediaWikiClient` | Search in titles and texts, loading, history, author and licence of files | Yes, only when you call it |
 
 Storing, showing and asking the person before anything goes out are up to the app.
+
+## Add it
+
+```swift
+.package(url: "https://github.com/ThorFuchs/Swift-MediaWiki.git", from: "0.1.0")
+```
 
 ## Use
 
