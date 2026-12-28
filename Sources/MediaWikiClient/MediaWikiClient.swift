@@ -211,12 +211,7 @@ public struct MediaWikiClient: Sendable {
         for title in titles where !title.contains("|") && !unique.contains(title) { unique.append(title) }
         for start in stride(from: 0, to: unique.count, by: Self.filesPerRequest) {
             let part = Array(unique[start..<min(start + Self.filesPerRequest, unique.count)])
-            var items = [
-                "action": "query", "format": "json", "formatversion": "2", "titles": part.joined(separator: "|"),
-                "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata", "iiurlwidth": String(max(width, 1)),
-                "iiextmetadatafilter": "Artist|Credit|Attribution|LicenseShortName|LicenseUrl|ImageDescription",
-            ]
-            items["iiextmetadatalanguage"] = language
+            let items = Self.fileItems(width: width, language: language).merging(["titles": part.joined(separator: "|")]) { $1 }
             // Long answers come in parts. Each names what to send for the next.
             var more: [String: String] = [:]
             repeat {
@@ -229,6 +224,55 @@ public struct MediaWikiClient: Sendable {
             } while !more.isEmpty
         }
         return titles.compactMap { known[$0] }
+    }
+
+    /// Pictures whose title or description contains the words, best match first, with author and licence.
+    ///
+    /// Meant for ``Wiki/commons``, where only free files are kept. Another wiki searches the files of its own,
+    /// which need not be free: look at ``FileInfo/license``.
+    /// - Parameters:
+    ///   - width: The width in pixels for ``FileInfo/scaledURL``.
+    ///   - language: Language of descriptions, if the wiki has them in several.
+    ///   - continuation: ``FileSearch/continuation`` of the part before, for more pictures.
+    public func searchPictures(_ text: String, limit: Int = 20, width: Int = 1280, language: String? = nil,
+                               continuing continuation: Int? = nil) async throws -> FileSearch {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return FileSearch(files: [], continuation: nil) }
+        var items = Self.fileItems(width: width, language: language)
+        items["generator"] = "search"
+        items["gsrnamespace"] = "6"
+        items["gsrsearch"] = "filetype:bitmap|drawing " + text
+        items["gsrlimit"] = String(min(max(limit, 1), 50))
+        items["gsroffset"] = continuation.map { String(max($0, 0)) }
+        var found: [String: (index: Int, file: FileInfo)] = [:], more: [String: String] = [:]
+        while true {
+            let url = try address("/w/api.php", items.merging(more) { $1 })
+            let answer = try decode(FileAnswer.self, from: await load(url, maximumBytes: 8_000_000))
+            // The search says so with status 200.
+            if answer.error?.code == "cirrussearch-too-busy-error" { throw WikiError.unavailable(status: 200) }
+            for page in answer.query?.pages ?? [] {
+                guard let info = page.imageinfo?.first else { continue }
+                found[page.title] = (page.index ?? .max, info.file(title: page.title))
+            }
+            let next = answer.continuation ?? [:]
+            if answer.batchcomplete == true {
+                let files = found.values.sorted { ($0.index, $0.file.fileTitle) < ($1.index, $1.file.fileTitle) }.map(\.file)
+                return FileSearch(files: files, continuation: next["gsroffset"].flatMap(Int.init))
+            }
+            // The details of these files come in parts. Each names what to send for the next.
+            guard !next.isEmpty, next != more else { throw WikiError.unexpectedResponse }
+            more = next
+        }
+    }
+
+    private static func fileItems(width: Int, language: String?) -> [String: String] {
+        var items = [
+            "action": "query", "format": "json", "formatversion": "2",
+            "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata", "iiurlwidth": String(max(width, 1)),
+            "iiextmetadatafilter": "Artist|Credit|Attribution|LicenseShortName|LicenseUrl|ImageDescription",
+        ]
+        items["iiextmetadatalanguage"] = language
+        return items
     }
 
     /// The content of a file. Only from the media servers of Wikimedia or the wiki itself.

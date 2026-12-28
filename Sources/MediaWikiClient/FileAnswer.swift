@@ -25,9 +25,24 @@ struct FileAnswer: Decodable {
         let size: Int?, width: Int?, height: Int?, mime: String?, url: String?, descriptionurl: String?
         let thumburl: String?, thumbwidth: Int?, thumbheight: Int?
         let extmetadata: [String: Value]?
+
+        func file(title: String) -> FileInfo {
+            func text(_ name: String) -> String? { extmetadata?[name]?.text.flatMap(plainText(ofHTML:)) }
+            return FileInfo(
+                fileTitle: title, mimeType: mime, width: width, height: height, byteCount: size,
+                originalURL: url.flatMap(FileAnswer.clean), scaledURL: thumburl.flatMap(FileAnswer.clean),
+                scaledWidth: thumbwidth, scaledHeight: thumbheight,
+                pageURL: descriptionurl.flatMap(MediaWikiClient.url),
+                author: text("Artist"), credit: text("Credit"), attribution: text("Attribution"),
+                license: text("LicenseShortName"),
+                licenseURL: extmetadata?["LicenseUrl"]?.text.flatMap { URL(string: $0.hasPrefix("//") ? "https:" + $0 : $0) }
+                    .flatMap { ["https", "http"].contains($0.scheme) ? $0 : nil },
+                description: text("ImageDescription"))
+        }
     }
-    struct Page: Decodable { let title: String; let imageinfo: [Info]? }
+    struct Page: Decodable { let title: String; let index: Int?; let imageinfo: [Info]? }
     struct Renamed: Decodable { let from: String; let to: String }
+    struct Failure: Decodable { let code: String }
     struct Query: Decodable { let pages: [Page]?; let normalized: [Renamed]? }
     struct Text: Decodable {
         let value: String
@@ -39,6 +54,9 @@ struct FileAnswer: Decodable {
     }
 
     let query: Query?
+    let error: Failure?
+    /// Everything about the pages of this answer is there. `continue` then leads to more pages.
+    let batchcomplete: Bool?
     private let `continue`: [String: Text]?
 
     var continuation: [String: String]? { `continue`?.mapValues(\.value) }
@@ -48,17 +66,7 @@ struct FileAnswer: Decodable {
         return asked.compactMap { title in
             let normal = query?.normalized?.first { $0.from == title }?.to ?? title
             guard let info = pages[normal]?.imageinfo?.first else { return nil }
-            func text(_ name: String) -> String? { info.extmetadata?[name]?.text.flatMap(plainText(ofHTML:)) }
-            return (title, FileInfo(
-                fileTitle: title, mimeType: info.mime, width: info.width, height: info.height, byteCount: info.size,
-                originalURL: info.url.flatMap(Self.clean), scaledURL: info.thumburl.flatMap(Self.clean),
-                scaledWidth: info.thumbwidth, scaledHeight: info.thumbheight,
-                pageURL: info.descriptionurl.flatMap(MediaWikiClient.url),
-                author: text("Artist"), credit: text("Credit"), attribution: text("Attribution"),
-                license: text("LicenseShortName"),
-                licenseURL: info.extmetadata?["LicenseUrl"]?.text.flatMap { URL(string: $0.hasPrefix("//") ? "https:" + $0 : $0) }
-                    .flatMap { ["https", "http"].contains($0.scheme) ? $0 : nil },
-                description: text("ImageDescription")))
+            return (title, info.file(title: title))
         }
     }
 

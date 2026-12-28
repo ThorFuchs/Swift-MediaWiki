@@ -91,6 +91,13 @@ public struct FileInfo: Sendable, Equatable {
     public var description: String?
 }
 
+/// A part of the pictures that a search found, best match first.
+public struct FileSearch: Sendable, Equatable {
+    public var files: [FileInfo]
+    /// Pass this to ``MediaWikiClient/searchPictures(_:limit:width:language:continuing:)`` for more. Nil at the end.
+    public var continuation: Int?
+}
+
 public struct RetryPolicy: Sendable, Equatable {
     /// All tries together, the first included.
     public var maximumAttempts = 3
@@ -105,7 +112,7 @@ public enum WikiError: Error, Sendable, Equatable {
     case notFound
     /// The wiki asks to wait. Nil means it didn't say how long.
     case rateLimited(retryAfter: Duration?)
-    /// The wiki is not available at the moment.
+    /// The wiki is not available at the moment. The status is 200 if only its search is too busy.
     case unavailable(status: Int)
     case unexpectedStatus(Int)
     case unexpectedResponse

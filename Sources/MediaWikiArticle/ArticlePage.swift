@@ -21,6 +21,9 @@ public struct Wiki: Sendable, Hashable, Codable {
         language.contains(".") ? nil : Wiki(host: language + ".wikipedia.org")
     }
 
+    /// Wikimedia Commons, the collection of free pictures and other files.
+    public static let commons = Wiki(host: "commons.wikimedia.org")!
+
     public init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
         guard let wiki = Wiki(host: try container.decode(String.self)) else {

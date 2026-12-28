@@ -8,7 +8,7 @@ Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fix
 | --- | --- | --- |
 | `MediaWikiArticle` | The model of an article and the parser | No |
 | `WikidataFacts` | The model of an entry in Wikidata and its parser: dates, amounts with unit, places, evidence | No |
-| `MediaWikiClient` | Search in titles and texts, loading, history, newest versions, author and licence of files, entries of Wikidata | Yes, only when you call it |
+| `MediaWikiClient` | Search in titles and texts, loading, history, newest versions, pictures on Commons, author and licence of files, entries of Wikidata | Yes, only when you call it |
 
 Storing, showing and asking the person before anything goes out are up to the app.
 
@@ -116,6 +116,20 @@ if let id = try await client.wikidataIDs(pageIDs: [page.source.pageID])[page.sou
 }
 ```
 
+Free pictures, from Wikimedia Commons:
+
+```swift
+let commons = MediaWikiClient(wiki: .commons, identity: client.identity)
+let found = try await commons.searchPictures("Eiffelturm", width: 640, language: "de")
+for picture in found.files {
+    picture.scaledURL                            // load it with commons.file(at:maximumBytes:)
+    picture.author                               // name it with picture.license and picture.licenseURL
+}
+if let next = found.continuation {
+    let more = try await commons.searchPictures("Eiffelturm", width: 640, language: "de", continuing: next)
+}
+```
+
 Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia("de")!).article()`.
 
 ## What to know
@@ -144,6 +158,7 @@ Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia(
 - **Answers without end.** `URLSessionTransport` gives up after five minutes in total, so that one answer can't hold up the others.
 - **Hosts.** Requests and redirects only go to the wiki and to `upload.wikimedia.org` and `thumb.wikimedia.org`, always over https. `WikidataClient` asks `www.wikidata.org`, so an app can ask the person for that separately.
 - **Facts** keep what Wikidata says, also deprecated statements. `bestFacts` gives those that count. A date is only as exact as its `precision` and may be in the Julian calendar. Values without a form here, such as formulas, are counted in `WikidataItem.omitted`. A source that is only `importedFrom` a wiki is no evidence of its own.
+- **Pictures on Commons** are free, but most licences want the author named. `attribution` says how, if the author has a wish. Pass on `continuation` only if it is not nil, or the search starts again.
 - **Names in Wikidata** cost further requests, one for each 50. Ask only for the facts that are shown.
 - **Limits.** Wikimedia may ask to wait after a few requests. In a test with seven entries, every third request had to wait for more than half a minute.
 - **Pages by number.** A moved article keeps its number and is found under its new title. One that was deleted is `missing`, also if somebody writes it anew.
