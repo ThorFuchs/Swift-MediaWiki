@@ -7,6 +7,7 @@ let package = Package(
     platforms: [.macOS(.v15), .iOS(.v18)],
     products: [
         .library(name: "MediaWikiArticle", targets: ["MediaWikiArticle"]),
+        .library(name: "WikidataFacts", targets: ["WikidataFacts"]),
         .library(name: "MediaWikiClient", targets: ["MediaWikiClient"]),
     ],
     dependencies: [
@@ -14,8 +15,10 @@ let package = Package(
     ],
     targets: [
         .target(name: "MediaWikiArticle", dependencies: [.product(name: "SwiftHTML", package: "swift-html")]),
-        .target(name: "MediaWikiClient", dependencies: ["MediaWikiArticle"]),
+        .target(name: "WikidataFacts", dependencies: ["MediaWikiArticle"]),
+        .target(name: "MediaWikiClient", dependencies: ["MediaWikiArticle", "WikidataFacts"]),
         .testTarget(name: "MediaWikiArticleTests", dependencies: ["MediaWikiArticle"], resources: [.copy("Articles")]),
+        .testTarget(name: "WikidataFactsTests", dependencies: ["WikidataFacts"]),
         .testTarget(name: "MediaWikiClientTests", dependencies: ["MediaWikiClient"],
                     resources: [.copy("search.json"), .copy("files.json"), .copy("revisions.json")]),
     ],

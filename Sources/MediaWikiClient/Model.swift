@@ -57,6 +57,15 @@ public struct RevisionList: Sendable, Equatable {
     public var continuation: String?
 }
 
+/// Where a page stands now.
+public enum PageState: Sendable, Equatable {
+    /// `savedAt` is the time of the newest version, as the wiki gives it (ISO 8601).
+    /// A redirect means that the article was moved or merged. Load the title to see where it leads.
+    case present(title: String, revisionID: Int, savedAt: String, isRedirect: Bool)
+    /// The page was deleted.
+    case missing
+}
+
 /// Size, author and licence of a file. What the wiki doesn't say is nil.
 public struct FileInfo: Sendable, Equatable {
     /// The title that was asked for.

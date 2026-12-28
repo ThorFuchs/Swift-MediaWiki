@@ -7,7 +7,8 @@ Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fix
 | Product | What it does | Needs the network |
 | --- | --- | --- |
 | `MediaWikiArticle` | The model of an article and the parser | No |
-| `MediaWikiClient` | Search in titles and texts, loading, history, author and licence of files | Yes, only when you call it |
+| `WikidataFacts` | The model of an entry in Wikidata and its parser: dates, amounts with unit, places, evidence | No |
+| `MediaWikiClient` | Search in titles and texts, loading, history, newest versions, author and licence of files, entries of Wikidata | Yes, only when you call it |
 
 Storing, showing and asking the person before anything goes out are up to the app.
 
@@ -85,6 +86,36 @@ for pair in changes.pairs where pair.changes.contains(.text) {
 }
 ```
 
+Which of many kept articles have a newer version:
+
+```swift
+for (pageID, state) in try await client.pageStates(pageIDs: kept.map(\.pageID)) {
+    switch state {
+    case .present(let title, let revisionID, let savedAt, let isRedirect): break   // compare with the kept revision
+    case .missing: break   // the page was deleted
+    }
+}
+```
+
+Facts about the subject of an article, from Wikidata:
+
+```swift
+import WikidataFacts
+
+let wikidata = WikidataClient(identity: client.identity)
+if let id = try await client.wikidataIDs(pageIDs: [page.source.pageID])[page.source.pageID] {
+    let item = try await wikidata.item(id, language: "de").item
+    let population = item.bestFacts("P1082")
+    let names = try await wikidata.names(population.namedIDs, language: "de")
+    for fact in population {
+        guard case .quantity(let quantity) = fact.value else { continue }
+        quantity.amount                          // with quantity.unit, an identifier to look up in names
+        fact.pointInTime?.year                   // the day for which it holds
+        fact.references.first?.url               // where it comes from
+    }
+}
+```
+
 Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia("de")!).article()`.
 
 ## What to know
@@ -111,7 +142,10 @@ Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia(
 - **Waiting.** Requests go out one after the other. If the wiki asks to wait, the client does so for up to a minute, then it fails with the time that was asked for.
 - **History.** Names and comments of editors are not read into `Revision`. The kept original of an older version still holds them. `source.historyURL` leads to the authors. An older version names the licence that the wiki gives today.
 - **Answers without end.** `URLSessionTransport` gives up after five minutes in total, so that one answer can't hold up the others.
-- **Hosts.** Requests and redirects only go to the wiki and to `upload.wikimedia.org` and `thumb.wikimedia.org`, always over https.
+- **Hosts.** Requests and redirects only go to the wiki and to `upload.wikimedia.org` and `thumb.wikimedia.org`, always over https. `WikidataClient` asks `www.wikidata.org`, so an app can ask the person for that separately.
+- **Facts** keep what Wikidata says, also deprecated statements. `bestFacts` gives those that count. A date is only as exact as its `precision` and may be in the Julian calendar. Values without a form here, such as formulas, are counted in `WikidataItem.omitted`. A source that is only `importedFrom` a wiki is no evidence of its own.
+- **Names in Wikidata** cost further requests, one for each 50. Ask only for the facts that are shown.
+- **Pages by number.** A moved article keeps its number and is found under its new title. One that was deleted is `missing`, also if somebody writes it anew.
 
 Only Wikipedia in German and English has been tried. Other wikis need the REST API of MediaWiki under `/w/rest.php`.
 
@@ -121,6 +155,6 @@ Only Wikipedia in German and English has been tried. Other wikis need the REST A
 
 ## Licence
 
-The code is under [Apache 2.0](LICENSE). The articles in the tests are under CC BY-SA 4.0. The loader, the history and the reading of single sections follow the Research Explorer in [Swift-MCP-Examples](https://github.com/ThorFuchs/Swift-MCP-Examples). HTML is read with [Swift-HTML](https://github.com/ThorFuchs/Swift-HTML).
+The code is under [Apache 2.0](LICENSE). Facts in Wikidata are free of rights (CC0). The articles in the tests are under CC BY-SA 4.0. The loader, the history and the reading of single sections follow the Research Explorer in [Swift-MCP-Examples](https://github.com/ThorFuchs/Swift-MCP-Examples). HTML is read with [Swift-HTML](https://github.com/ThorFuchs/Swift-HTML).
 
 This package is not made or endorsed by the Wikimedia Foundation.
