@@ -40,6 +40,7 @@ article.sections.map(\.title)
 article.infoboxes.first?.rows
 article.categories
 article.coordinates?.latitude
+article.references[0].works.first?.title   // also authors, date, identifiers["doi"], url
 
 let files = try await client.fileInfo(article.media.map(\.media.fileTitle), width: 1280)
 ```
@@ -139,6 +140,7 @@ Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia(
 - **Nothing vanishes silently.** `Article.omitted` counts what the parser met and has no form for, such as scores of music that the wiki draws. Navigation, edit links and hidden helpers are left out on purpose.
 - **Categories** come complete, with those a wiki only uses for upkeep and hides from readers. The page doesn't tell them apart.
 - **Coordinates** are those of the subject, read from the link to GeoHack that the article marks as its own, on earth or another body. Tried with real articles in German only. A wiki that marks them differently gives `nil`.
+- **Cited works** come in fields where the page gives them to programs (COinS), in `Reference.works` and, for lists of literature, in `Article.works`. How many have them depends on the wiki: 269 of 275 references in one English article, 14 of 217 in a German one. The others stay text. Names and dates are as the wiki gives them, and the day someone last looked at a website is only in the text.
 - **Infoboxes** come as `rows` to read and as a `grid` with the column and spans of every cell. `gridRows` leads from one to the other, for example to find the line below a picture.
 - **Maps with dots** are one picture with `marks`: the place as shares of width and height, the label and the files of the dot. Tried with a real article in German only.
 - **Drawings** are pictures and colored areas that belong together, such as a football kit. Each part has its place as shares of the whole, from the lowest to the one on top. Only boxes with places in pixels and without text are read as one, others come as single pictures.

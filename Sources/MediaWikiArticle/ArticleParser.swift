@@ -12,6 +12,9 @@ struct ArticleParser {
     private var infoboxes: [Infobox] = []
     private var references: [Reference] = []
     private var referenceIDs: Set<String> = []
+    /// Those met since the current reference or run of blocks began.
+    private var works: [CitedWork] = []
+    private var listedWorks: [WorkUse] = []
     private var omitted: [String: Int] = [:]
 
     static func parse(html: String, source: ArticleSource, limits: ArticleLimits) throws(ArticleError) -> Article {
@@ -74,7 +77,7 @@ struct ArticleParser {
             }
         }
         for (index, section) in sections.enumerated() { add(section.heading.media + section.blocks.media, index) }
-        return Article(isDisambiguation: false, sections: sections, infoboxes: infoboxes, references: references, media: uses,
+        return Article(isDisambiguation: false, sections: sections, infoboxes: infoboxes, references: references, works: listedWorks, media: uses,
                        categories: [], coordinates: nil, omitted: omitted)
     }
 
@@ -96,7 +99,7 @@ struct ArticleParser {
         var flow: [HTMLNode] = []
         for child in try children(element.node) {
             guard let inner = child.element, inner.tagName == "section" else { flow.append(child); continue }
-            sections[index].blocks += try blocks(flow)
+            try add(flow, to: index)
             flow = []
             if let heading = try heading(of: inner) {
                 let level = Int(heading.tagName.dropFirst()) ?? 2
@@ -107,7 +110,14 @@ struct ArticleParser {
                 try read(sectionContent: inner, into: index)
             }
         }
+        try add(flow, to: index)
+    }
+
+    private mutating func add(_ flow: [HTMLNode], to index: Int) throws {
+        works = []
         sections[index].blocks += try blocks(flow)
+        // An infobox is read twice, as rows and as a table.
+        for work in works where !listedWorks.contains(where: { $0.work == work }) { listedWorks.append(WorkUse(work: work, section: index)) }
     }
 
     private func heading(of section: HTMLElement) throws -> HTMLElement? {
@@ -266,8 +276,11 @@ struct ArticleParser {
         for item in try element.select("li[id^=cite_note]") {
             guard let id = try item.attribute("id"), referenceIDs.insert(id).inserted else { continue }
             let text = try item.select(".mw-reference-text").first ?? item
-            references.append(Reference(id: id, label: try item.attribute("data-mw-footnote-number") ?? "",
-                                        content: try inlines(children(text.node)).tidy))
+            let outside = works
+            works = []
+            let content = try inlines(children(text.node)).tidy
+            references.append(Reference(id: id, label: try item.attribute("data-mw-footnote-number") ?? "", content: content, works: works))
+            works = outside
             ids.append(id)
         }
         return ids.isEmpty ? [] : [.references(ids)]
@@ -738,6 +751,10 @@ struct ArticleParser {
         if try element.attribute("role") == "button", try styles(element)["position"] == "absolute" { return true }
         let classes = try classes(element)
         if !classes.isDisjoint(with: Self.skippedClasses) { return true }
+        // Nothing to see for a reader, and often hidden. The fields of the citation next to it are in the title.
+        if classes.contains("Z3988"), let work = try element.attribute("title").flatMap(CitedWork.init(contextObject:)), !works.contains(work) {
+            works.append(work)
+        }
         // The way back from a reference. Elsewhere the class marks the sign in front of a note.
         if classes.contains("mw-cite-backlink"), element.parent?.tagName == "li" { return true }
         for type in try tokens(element, "typeof") where type.hasPrefix("mw:Extension/") {
