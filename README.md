@@ -1,6 +1,6 @@
 # Swift-MediaWiki
 
-Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fixed revision and takes it apart into a clean Swift model: outline, text with links, infobox, tables, pictures, charts, formulas, references, categories and coordinates.
+Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fixed revision and takes it apart into a clean Swift model: outline, text with links, infobox, tables, pictures, charts, formulas, references with the works they cite, categories and coordinates. Also reads facts from Wikidata and searches free pictures on Wikimedia Commons.
 
 > Below 1.0: a minor version may change the API. `Block` and `Inline` can get new cases, so a `switch` over them needs a `default` to keep building. Every change is tested on Linux and macOS and built for iOS.
 
@@ -15,7 +15,7 @@ Storing, showing and asking the person before anything goes out are up to the ap
 ## Add it
 
 ```swift
-.package(url: "https://github.com/ThorFuchs/Swift-MediaWiki.git", from: "0.4.0")
+.package(url: "https://github.com/ThorFuchs/Swift-MediaWiki.git", from: "0.5.0")
 ```
 
 ## Use
@@ -160,7 +160,7 @@ Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia(
 - **Answers without end.** `URLSessionTransport` gives up after five minutes in total, so that one answer can't hold up the others.
 - **Hosts.** Requests and redirects only go to the wiki and to `upload.wikimedia.org` and `thumb.wikimedia.org`, always over https. `WikidataClient` asks `www.wikidata.org`, so an app can ask the person for that separately.
 - **Facts** keep what Wikidata says, also deprecated statements. `bestFacts` gives those that count. A date is only as exact as its `precision` and may be in the Julian calendar. Values without a form here, such as formulas, are counted in `WikidataItem.omitted`. A source that is only `importedFrom` a wiki is no evidence of its own.
-- **Pictures on Commons** are free, but most licences want the author named. `attribution` says how, if the author has a wish. Pass on `continuation` only if it is not nil, or the search starts again.
+- **Pictures on Commons** are free, but most licences want the author named. `attribution` says how, if the author has a wish. Some have no `license` in the answer, so don't offer those as free. A picture can be wider than asked for, because Wikimedia keeps only some widths. The search is sometimes too busy and then fails with `WikiError.unavailable`. Pass on `continuation` only if it is not nil, or the search starts again.
 - **Names in Wikidata** cost further requests, one for each 50. Ask only for the facts that are shown.
 - **Limits.** Wikimedia may ask to wait after a few requests. In a test with seven entries, every third request had to wait for more than half a minute.
 - **Pages by number.** A moved article keeps its number and is found under its new title. One that was deleted is `missing`, also if somebody writes it anew.
