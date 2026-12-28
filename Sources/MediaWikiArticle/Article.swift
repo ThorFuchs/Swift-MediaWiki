@@ -13,6 +13,9 @@ public struct Article: Sendable, Equatable, Codable {
     /// Empty when the article has none. Nothing is made up from the text.
     public var infoboxes: [Infobox]
     public var references: [Reference]
+    /// Works that the article lists outside of its references, such as under "Literature". Every work once, and only those
+    /// that the page describes in fields. The text of the list is in the section either way.
+    public var works: [WorkUse]
     /// Every file once, in reading order, infobox included.
     public var media: [MediaUse]
     /// Every category once, in the order of the page, with its namespace, such as `Kategorie:Turm in Paris`.
@@ -25,11 +28,12 @@ public struct Article: Sendable, Equatable, Codable {
     public var omitted: [String: Int]
 
     public init(isDisambiguation: Bool = false, sections: [Section], infoboxes: [Infobox] = [], references: [Reference] = [],
-                media: [MediaUse] = [], categories: [String] = [], coordinates: Coordinates? = nil, omitted: [String: Int] = [:]) {
+                works: [WorkUse] = [], media: [MediaUse] = [], categories: [String] = [], coordinates: Coordinates? = nil, omitted: [String: Int] = [:]) {
         self.isDisambiguation = isDisambiguation
         self.sections = sections
         self.infoboxes = infoboxes
         self.references = references
+        self.works = works
         self.media = media
         self.categories = categories
         self.coordinates = coordinates
@@ -223,11 +227,14 @@ public struct Reference: Sendable, Equatable, Codable {
     /// The number or letter the article shows.
     public var label: String
     public var content: [Inline]
+    /// What the reference cites, in fields. Empty if the page gives only text. A reference can cite several works.
+    public var works: [CitedWork]
 
-    public init(id: String, label: String, content: [Inline]) {
+    public init(id: String, label: String, content: [Inline], works: [CitedWork] = []) {
         self.id = id
         self.label = label
         self.content = content
+        self.works = works
     }
 }
 
