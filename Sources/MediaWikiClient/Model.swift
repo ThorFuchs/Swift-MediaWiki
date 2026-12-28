@@ -76,8 +76,10 @@ public struct FileInfo: Sendable, Equatable {
     /// Size of the original in bytes.
     public var byteCount: Int?
     public var originalURL: URL?
-    /// A picture of at most the width that was asked for.
+    /// A picture for the width that was asked for. Wikimedia keeps only some widths and gives the next larger one, such as 960
+    /// pixels for 640, or the original if that is smaller. So look at the loaded picture for its real size.
     public var scaledURL: URL?
+    /// The size to show the picture at, as the wiki says. The width is the one that was asked for, also where the picture has another.
     public var scaledWidth: Int?
     public var scaledHeight: Int?
     /// The page that describes the file.
