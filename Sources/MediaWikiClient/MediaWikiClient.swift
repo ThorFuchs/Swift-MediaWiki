@@ -132,68 +132,6 @@ public struct MediaWikiClient: Sendable {
         }, continuation: answer.continue?.rvcontinue)
     }
 
-    /// Where pages stand now: title and newest version, to see which kept articles are out of date.
-    ///
-    /// Asks once for each 50 pages, by page number, so a renamed page is still found. The answer has an entry for
-    /// every page that was asked for. One that was deleted is ``PageState/missing``.
-    public func pageStates(pageIDs: [Int]) async throws -> [Int: PageState] {
-        struct Answer: Decodable {
-            struct Entry: Decodable { let revid: Int, timestamp: String }
-            struct Page: Decodable { let pageid: Int, title: String?, missing: Bool?, redirect: Bool?, revisions: [Entry]? }
-            struct Query: Decodable { let pages: [Page] }
-            let query: Query
-        }
-        var states: [Int: PageState] = [:]
-        for part in Self.parts(try Self.known(pageIDs)) {
-            let url = try address("/w/api.php", [
-                "action": "query", "format": "json", "formatversion": "2", "pageids": part.joined(separator: "|"),
-                "prop": "info|revisions", "rvprop": "ids|timestamp",
-            ])
-            for page in try decode(Answer.self, from: await load(url, maximumBytes: 2_000_000)).query.pages {
-                if page.missing == true {
-                    states[page.pageid] = .missing
-                } else if let title = page.title, let newest = page.revisions?.first {
-                    states[page.pageid] = .present(title: title, revisionID: newest.revid, savedAt: newest.timestamp,
-                                                   isRedirect: page.redirect ?? false)
-                }
-            }
-            // A page without an answer must not look as if nothing had changed.
-            guard part.allSatisfy({ states[Int($0)!] != nil }) else { throw WikiError.unexpectedResponse }
-        }
-        return states
-    }
-
-    /// The items of Wikidata that belong to pages, by page number. Pages without one are left out.
-    public func wikidataIDs(pageIDs: [Int]) async throws -> [Int: String] {
-        struct Answer: Decodable {
-            struct Page: Decodable { let pageid: Int, pageprops: [String: String]? }
-            struct Query: Decodable { let pages: [Page] }
-            let query: Query
-        }
-        var ids: [Int: String] = [:]
-        for part in Self.parts(try Self.known(pageIDs)) {
-            let url = try address("/w/api.php", [
-                "action": "query", "format": "json", "formatversion": "2", "pageids": part.joined(separator: "|"),
-                "prop": "pageprops", "ppprop": "wikibase_item",
-            ])
-            for page in try decode(Answer.self, from: await load(url, maximumBytes: 2_000_000)).query.pages {
-                ids[page.pageid] = page.pageprops?["wikibase_item"]
-            }
-        }
-        return ids
-    }
-
-    /// Each page number once, as text.
-    private static func known(_ pageIDs: [Int]) throws -> [String] {
-        guard pageIDs.allSatisfy({ $0 > 0 }) else { throw WikiError.notFound }
-        return Set(pageIDs).sorted().map(String.init)
-    }
-
-    /// Wikis answer for at most 50 pages at once.
-    static func parts(_ ids: [String]) -> [[String]] {
-        stride(from: 0, to: ids.count, by: 50).map { Array(ids[$0..<min($0 + 50, ids.count)]) }
-    }
-
     private func page(path: String) async throws -> ArticlePage {
         guard let url = URL(string: "https://" + wiki.host + path) else { throw WikiError.notFound }
         return try ArticlePage(response: await load(url, maximumBytes: 32_000_000), wiki: wiki)
@@ -240,7 +178,7 @@ public struct MediaWikiClient: Sendable {
 
     private static let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
 
-    func address(_ path: String, _ items: [String: String]) throws -> URL {
+    private func address(_ path: String, _ items: [String: String]) throws -> URL {
         // Encoded by hand, because URLComponents leaves "+" as it is and servers read it as a space.
         let query = items.sorted { $0.key < $1.key }.map { name, value in
             name + "=" + (value.addingPercentEncoding(withAllowedCharacters: Self.unreserved) ?? "")
@@ -253,11 +191,11 @@ public struct MediaWikiClient: Sendable {
         URL(string: text.hasPrefix("//") ? "https:" + text : text).flatMap { $0.scheme == "https" ? $0 : nil }
     }
 
-    func decode<Value: Decodable>(_ type: Value.Type, from data: Data) throws -> Value {
+    private func decode<Value: Decodable>(_ type: Value.Type, from data: Data) throws -> Value {
         do { return try JSONDecoder().decode(type, from: data) } catch { throw WikiError.unexpectedResponse }
     }
 
-    func load(_ url: URL, maximumBytes: Int, accept: String = "application/json") async throws -> Data {
+    private func load(_ url: URL, maximumBytes: Int, accept: String = "application/json") async throws -> Data {
         let request = WikiRequest(url: url, userAgent: identity.userAgent, accept: accept, maximumBytes: maximumBytes,
                                   allowedHosts: Self.mediaHosts.union([wiki.host]))
         guard request.allows(url) else { throw WikiError.addressNotAllowed }
