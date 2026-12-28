@@ -28,9 +28,25 @@ jobs:
       - run: swift test
       - run: swift build -c release
 
-  # Starts only when Linux is green, so a compiler error doesn't occupy a Mac.
-  apple:
-    name: macOS and iOS
+  # The Macs start only when Linux is green, so a compiler error doesn't occupy them.
+  macos:
+    name: macOS
+    needs: linux
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # Xcode 26 on this runner has an older Swift than the package needs.
+      - uses: tryswift/setup-swift@ce5fe39afee72fd792fabab6db8ec3005962daf7 # v1, as in Swift-HTML
+        with:
+          swift-version: '6.4.2'
+      - run: swift --version
+      - run: swift test
+
+  ios:
+    name: iOS build
     needs: linux
     runs-on: xcode-27
     timeout-minutes: 30
@@ -38,9 +54,5 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - run: |
-          sw_vers
-          xcodebuild -version
-          swift --version
-      - run: swift test
+      - run: xcodebuild -version
       - run: xcodebuild -scheme Swift-MediaWiki-Package -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ios" CODE_SIGNING_ALLOWED=NO build
