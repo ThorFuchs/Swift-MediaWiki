@@ -1,6 +1,6 @@
 # Swift-MediaWiki
 
-Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fixed revision and takes it apart into a clean Swift model: outline, text with links, infobox, tables, pictures, charts, formulas, references with the works they cite, categories and coordinates. Also reads facts from Wikidata and searches free pictures on Wikimedia Commons.
+Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fixed revision and takes it apart into a clean Swift model: outline, text with links, infobox, tables, pictures, charts, formulas, references with the works they cite, categories and coordinates. Also browses the categories of a wiki, reads facts from Wikidata and searches free pictures on Wikimedia Commons.
 
 > Below 1.0: a minor version may change the API. `Block` and `Inline` can get new cases, so a `switch` over them needs a `default` to keep building. Every change is tested on Linux and macOS and built for iOS.
 
@@ -8,7 +8,9 @@ Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fix
 | --- | --- | --- |
 | `MediaWikiArticle` | The model of an article and the parser | No |
 | `WikidataFacts` | The model of an entry in Wikidata and its parser: dates, amounts with unit, places, evidence | No |
-| `MediaWikiClient` | Search in titles and texts, loading, history, newest versions, pictures on Commons, author and licence of files, entries of Wikidata | Yes, only when you call it |
+| `MediaWikiCategories` | The model of the categories: down, up, find by name, keep and bring up to date | No |
+| `WikipediaCategories` | The upper levels of the German and the English Wikipedia, about 11,800 categories each. Adds 0.8 MB to an app, so it is a product of its own | No |
+| `MediaWikiClient` | Search in titles, texts and categories, loading, history, newest versions, pictures on Commons, author and licence of files, entries of Wikidata | Yes, only when you call it |
 
 Storing, showing and asking the person before anything goes out are up to the app.
 
@@ -131,6 +133,26 @@ if let next = found.continuation {
 }
 ```
 
+Browse the categories. The upper levels come with the package, the rest is asked for once and then kept:
+
+```swift
+import MediaWikiCategories
+import WikipediaCategories
+
+var tree = try kept.map { try CategoryTree($0) } ?? WikipediaCategories.tree(language: "de")!
+tree.find("türme")                               // names with the word, without a network
+tree.path(to: "Türme")                           // one way from the root
+
+if tree.subcategories(of: "Türme") == nil {      // not known yet, or tree.readAt("Türme") is too long ago
+    tree.update(try await client.subcategories(of: "Türme"))
+    let keep = tree.data()                       // store this
+}
+
+let deeper = try await client.findCategories("Turm in")               // also those that are not in the tree
+let articles = try await client.pages(inCategory: "Turm in Paris")
+let hits = try await client.searchText("Eisen", inCategory: "Turm")   // also in its subcategories
+```
+
 Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia("de")!).article()`.
 
 ## What to know
@@ -139,6 +161,9 @@ Later, without a network: `try ArticlePage(response: original, wiki: .wikipedia(
 - **Nothing is made up.** An article without an infobox has none. A file without a known author has `nil`.
 - **Nothing vanishes silently.** `Article.omitted` counts what the parser met and has no form for, such as scores of music that the wiki draws. Navigation, edit links and hidden helpers are left out on purpose.
 - **Categories** come complete, with those a wiki only uses for upkeep and hides from readers. The page doesn't tell them apart.
+- **The tree of categories** is none in the strict sense: a category can have several parents, and a few circles exist. Go one level at a time. Names have no namespace, `WikiCategory.name(ofTitle:)` takes it off. Hidden categories are left out, but `subcategoryCount` includes them.
+- **Categories change slowly.** Of the names that come with the package, 6 went away within four weeks and 34 were new in German, 51 and 37 in English. The package brings a newer state with a release. In between, show what is known and ask only for a category the person opens. If `WikipediaCategories` has a later `date` than the kept tree, start from it again.
+- **Searching below a category** goes at most five levels down and into 256 categories, so in a large branch it can miss articles. It needs a wiki of Wikimedia.
 - **Coordinates** are those of the subject, read from the link to GeoHack that the article marks as its own, on earth or another body. Tried with real articles in German only. A wiki that marks them differently gives `nil`.
 - **Cited works** come in fields where the page gives them to programs (COinS), in `Reference.works` and, for lists of literature, in `Article.works`. How many have them depends on the wiki: 269 of 275 references in one English article, 14 of 217 in a German one. The others stay text. Names and dates are as the wiki gives them, and the day someone last looked at a website is only in the text.
 - **Infoboxes** come as `rows` to read and as a `grid` with the column and spans of every cell. `gridRows` leads from one to the other, for example to find the line below a picture.
@@ -173,6 +198,6 @@ Only Wikipedia in German and English has been tried. Other wikis need the REST A
 
 ## Licence
 
-The code is under [Apache 2.0](LICENSE). Facts in Wikidata are free of rights (CC0). The articles in the tests are under CC BY-SA 4.0. The loader, the history and the reading of single sections follow the Research Explorer in [Swift-MCP-Examples](https://github.com/ThorFuchs/Swift-MCP-Examples). HTML is read with [Swift-HTML](https://github.com/ThorFuchs/Swift-HTML).
+The code is under [Apache 2.0](LICENSE). Facts in Wikidata are free of rights (CC0). The categories in `WikipediaCategories` are under CC BY-SA 4.0, see [their source](Sources/WikipediaCategories/SOURCES.md), so an app that shows them names Wikipedia and the licence. The articles in the tests are under CC BY-SA 4.0. The loader, the history and the reading of single sections follow the Research Explorer in [Swift-MCP-Examples](https://github.com/ThorFuchs/Swift-MCP-Examples). HTML is read with [Swift-HTML](https://github.com/ThorFuchs/Swift-HTML).
 
 This package is not made or endorsed by the Wikimedia Foundation.

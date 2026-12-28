@@ -8,6 +8,8 @@ let package = Package(
     products: [
         .library(name: "MediaWikiArticle", targets: ["MediaWikiArticle"]),
         .library(name: "WikidataFacts", targets: ["WikidataFacts"]),
+        .library(name: "MediaWikiCategories", targets: ["MediaWikiCategories"]),
+        .library(name: "WikipediaCategories", targets: ["WikipediaCategories"]),
         .library(name: "MediaWikiClient", targets: ["MediaWikiClient"]),
     ],
     dependencies: [
@@ -16,9 +18,14 @@ let package = Package(
     targets: [
         .target(name: "MediaWikiArticle", dependencies: [.product(name: "SwiftHTML", package: "swift-html")]),
         .target(name: "WikidataFacts", dependencies: ["MediaWikiArticle"]),
-        .target(name: "MediaWikiClient", dependencies: ["MediaWikiArticle", "WikidataFacts"]),
+        .target(name: "MediaWikiClient", dependencies: ["MediaWikiArticle", "MediaWikiCategories", "WikidataFacts"]),
+        .target(name: "MediaWikiCategories"),
+        // On its own, because the files make an app larger.
+        .target(name: "WikipediaCategories", dependencies: ["MediaWikiCategories"], exclude: ["SOURCES.md"],
+                resources: [.copy("de.txt"), .copy("en.txt")]),
         .testTarget(name: "MediaWikiArticleTests", dependencies: ["MediaWikiArticle"], resources: [.copy("Articles")]),
         .testTarget(name: "WikidataFactsTests", dependencies: ["WikidataFacts"], resources: [.copy("Eiffelturm.json")]),
+        .testTarget(name: "MediaWikiCategoriesTests", dependencies: ["MediaWikiCategories", "WikipediaCategories"]),
         .testTarget(name: "MediaWikiClientTests", dependencies: ["MediaWikiClient"],
                     resources: [.copy("search.json"), .copy("files.json"), .copy("revisions.json")]),
     ],
