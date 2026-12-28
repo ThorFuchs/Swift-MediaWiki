@@ -2,7 +2,7 @@
 
 Finds articles in Wikipedia and other wikis that run on MediaWiki, loads one fixed revision and takes it apart into a clean Swift model: outline, text with links, infobox, tables, pictures, charts, formulas, references, categories and coordinates.
 
-> Private, below 1.0: a minor version may change the API. `Block` and `Inline` can get new cases, so a `switch` over them needs a `default` to keep building. The package tests ran on Linux. On a Mac it is tested as part of CardDocs.
+> Below 1.0: a minor version may change the API. `Block` and `Inline` can get new cases, so a `switch` over them needs a `default` to keep building. Every change is tested on Linux and macOS and built for iOS.
 
 | Product | What it does | Needs the network |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Storing, showing and asking the person before anything goes out are up to the ap
 ## Add it
 
 ```swift
-.package(url: "https://github.com/ThorFuchs/Swift-MediaWiki.git", from: "0.3.0")
+.package(url: "https://github.com/ThorFuchs/Swift-MediaWiki.git", from: "0.4.0")
 ```
 
 ## Use
