@@ -17,7 +17,7 @@ Storing, showing and asking the person before anything goes out are up to the ap
 ## Add it
 
 ```swift
-.package(url: "https://github.com/ThorFuchs/Swift-MediaWiki.git", from: "0.5.0")
+.package(url: "https://github.com/ThorFuchs/Swift-MediaWiki.git", from: "0.6.0")
 ```
 
 ## Use
